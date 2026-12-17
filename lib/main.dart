@@ -1399,6 +1399,39 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         : dateStr;
 
     pw.Widget buildTable(List<ReceiptItem> list, String currencyLabel) {
+      final rows = <pw.TableRow>[];
+      rows.add(pw.TableRow(
+        decoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
+        children: [
+          _cell('#', header: true),
+          _cell('التاريخ والوقت', header: true),
+          _cell('المبلغ', header: true),
+          _cell('العملة', header: true),
+          _cell('الصورة', header: true),
+        ],
+      ));
+      for (int i = 0; i < list.length; i++) {
+        final r = list[i];
+        final timeStr = DateFormat('HH:mm').format(r.dateTime);
+        final dateOnly = DateFormat('yyyy-MM-dd').format(r.dateTime);
+        final img = imagesCache[r.imagePath];
+        rows.add(pw.TableRow(
+          children: [
+            _cell('${i + 1}'),
+            _cell('$timeStr\n$dateOnly'),
+            _cell(currencyLabel == 'USD'
+                ? '\$${r.amount.toStringAsFixed(2)}'
+                : '${r.amount.toStringAsFixed(0)} ل.س'),
+            _cell(currencyLabel),
+            pw.Padding(
+              padding: const pw.EdgeInsets.all(2),
+              child: img != null
+                  ? pw.Image(img, width: 40, height: 40, fit: pw.BoxFit.cover)
+                  : pw.Text('مرفقة', style: const pw.TextStyle(fontSize: 8)),
+            ),
+          ],
+        ));
+      }
       return pw.Table(
         border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
         columnWidths: const {
@@ -1408,27 +1441,352 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           3: pw.FlexColumnWidth(1.0),
           4: pw.FlexColumnWidth(0.8),
         },
-        children: [
-          pw.TableRow(
+        children: rows,
+      );
+    }
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(20),
+        theme: theme,
+        textDirection: pw.TextDirection.rtl,
+        build: (ctx) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(12),
             decoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
+            child: pw.Row(
+              children: [
+                if (logoImg != null) pw.Image(logoImg, width: 40, height: 40),
+                pw.SizedBox(width: 10),
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.center,
+                    children: [
+                      pw.Text('تقرير جرد شام كاش - سيتي مول',
+                          style: pw.TextStyle(
+                              fontSize: 18,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.white)),
+                      pw.SizedBox(height: 4),
+                      pw.Text('وقت البدء: $startDate  |  وقت التقرير: $dateStr',
+                          style: const pw.TextStyle(
+                              fontSize: 10, color: PdfColors.white)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Row(
             children: [
-              _cell('#', header: true),
-              _cell('التاريخ والوقت', header: true),
-              _cell('المبلغ', header: true),
-              _cell('العملة', header: true),
-              _cell('الصورة', header: true),
+              pw.Expanded(
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.all(12),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.blue700),
+                    borderRadius: pw.BorderRadius.circular(8),
+                    color: PdfColors.blue50,
+                  ),
+                  child: pw.Column(
+                    children: [
+                      pw.Text('إجمالي الدولار (\$)',
+                          style: pw.TextStyle(
+                              fontWeight: pw.FontWeight.bold, fontSize: 12)),
+                      pw.SizedBox(height: 6),
+                      pw.Text('\$${widget.session['totalUsd']}',
+                          style: pw.TextStyle(
+                              fontSize: 20,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.blue900)),
+                      pw.Text('عدد العمليات: ${widget.session['countUsd']}',
+                          style: const pw.TextStyle(fontSize: 10)),
+                    ],
+                  ),
+                ),
+              ),
+              pw.SizedBox(width: 10),
+              pw.Expanded(
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.all(12),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.green700),
+                    borderRadius: pw.BorderRadius.circular(8),
+                    color: PdfColors.green50,
+                  ),
+                  child: pw.Column(
+                    children: [
+                      pw.Text('إجمالي السوري (ل.س)',
+                          style: pw.TextStyle(
+                              fontWeight: pw.FontWeight.bold, fontSize: 12)),
+                      pw.SizedBox(height: 6),
+                      pw.Text('${widget.session['totalSyp']} ل.س',
+                          style: pw.TextStyle(
+                              fontSize: 20,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.green900)),
+                      pw.Text('عدد العمليات: ${widget.session['countSyp']}',
+                          style: const pw.TextStyle(fontSize: 10)),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
-          ...List.generate(list.length, (i) {
-            final r = list[i];
-            final timeStr = DateFormat('HH:mm').format(r.dateTime);
-            final dateOnly = DateFormat('yyyy-MM-dd').format(r.dateTime);
-            return pw.TableRow(
+          pw.SizedBox(height: 10),
+          pw.Text(
+              'إجمالي العمليات خلال الجلسة: ${receipts.length} عملية | عدد الصور المرفقة: ${images.length}',
+              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 14),
+          if (usdReceipts.isNotEmpty) ...[
+            pw.Text('جدول عمليات الدولار (\$)',
+                style: pw.TextStyle(
+                    fontSize: 14,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.blue900)),
+            pw.SizedBox(height: 6),
+            buildTable(usdReceipts, 'USD'),
+            pw.SizedBox(height: 16),
+          ],
+          if (sypReceipts.isNotEmpty) ...[
+            pw.Text('جدول عمليات الليرة السورية (ل.س)',
+                style: pw.TextStyle(
+                    fontSize: 14,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.green900)),
+            pw.SizedBox(height: 6),
+            buildTable(sypReceipts, 'SYP'),
+            pw.SizedBox(height: 16),
+          ],
+          if (images.isNotEmpty) ...[
+            pw.NewPage(),
+            pw.Text('صور الإشعارات المرفقة',
+                style:
+                    pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 10),
+            pw.GridView(
+              crossAxisCount: 3,
+              childAspectRatio: 1,
+              children: images.map((img) {
+                try {
+                  final bytes = img.readAsBytesSync();
+                  return pw.Padding(
+                    padding: const pw.EdgeInsets.all(4),
+                    child: pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.cover),
+                  );
+                } catch (_) {
+                  return pw.SizedBox();
+                }
+              }).toList(),
+            ),
+          ],
+          pw.SizedBox(height: 20),
+          pw.Center(
+            child: pw.Text('سيتي مول - تقرير آلي',
+                style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
+          ),
+        ],
+      ),
+    );
+    return doc;
+  }
+
+  pw.Widget _cell(String text, {bool header = false}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(4),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          fontSize: header ? 10 : 9,
+          fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
+          color: header ? PdfColors.white : PdfColors.black,
+        ),
+        textAlign: pw.TextAlign.center,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final date = DateTime.parse(widget.session['date']);
+    final dateStr = DateFormat('yyyy-MM-dd HH:mm').format(date);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1565C0),
+        title: const Text('تفاصيل الجلسة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        centerTitle: true,
+        actions: [
+          IconButton(
+            icon: _generating
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                : const Icon(Icons.share, color: Colors.white),
+            onPressed: _generating ? null : _exportAndSharePdf,
+            tooltip: 'تصدير ومشاركة PDF',
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildReportCard(dateStr),
+            const SizedBox(height: 18),
+            Row(
               children: [
-                _cell('${i + 1}'),
-                _cell('$timeStr\n$dateOnly'),
-                _cell(currencyLabel == 'USD' ? '\$${r.amount.toStringAsFixed(2)}' : '${r.amount.toStringAsFixed(0)} ل.س'),
-                _cell(currencyLabel),
-                pw.Padding(
-                  padding: const pw.EdgeInsets.all(2),
-           
+                const Icon(Icons.photo_library, color: Color(0xFF1565C0)),
+                const SizedBox(width: 8),
+                Text('الصور (${images.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            images.isEmpty
+                ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('لا يوجد صور')))
+                : GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                    ),
+                    itemCount: images.length,
+                    itemBuilder: (context, i) {
+                      return GestureDetector(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => _FullImageScreen(image: images[i], index: i + 1)),
+                          );
+                        },
+                        child: Hero(
+                          tag: 'img_${images[i].path}',
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.file(images[i], fit: BoxFit.cover),
+                                  Positioned(
+                                    top: 6,
+                                    right: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(color: Colors.black.withOpacity(0.6), borderRadius: BorderRadius.circular(8)),
+                                      child: Text('#${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReportCard(String dateStr) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF1565C0).withOpacity(0.25), width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 12, offset: Offset(0, 6))],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Color(0xFF1565C0), Color(0xFF42A5F5)]),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+            ),
+            child: Column(
+              children: [
+                const Icon(Icons.receipt_long, color: Colors.white, size: 36),
+                const SizedBox(height: 6),
+                const Text('تقرير الجلسة', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(dateStr, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _reportRow('عدد إشعارات السوري', '${widget.session['countSyp']}', const Color(0xFF1565C0)),
+                _reportDivider(),
+                _reportRow('مجموع السوري', '${widget.session['totalSyp']} ل.س', const Color(0xFF1565C0)),
+                _reportDivider(),
+                _reportRow('عدد إشعارات الدولار', '${widget.session['countUsd']}', const Color(0xFFD32F2F)),
+                _reportDivider(),
+                _reportRow('مجموع الدولار', '${widget.session['totalUsd']} \$', const Color(0xFFD32F2F)),
+                _reportDivider(),
+                _reportRow('عدد الصور الكلي', '${widget.session['totalImages']}', const Color(0xFF2E7D32)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportRow(String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 15, color: Colors.black54)),
+          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportDivider() => Divider(color: Colors.grey.withOpacity(0.25), height: 1);
+}
+
+// ==================== عرض الصورة الكاملة ====================
+class _FullImageScreen extends StatelessWidget {
+  final File image;
+  final int index;
+  const _FullImageScreen({required this.image, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('صورة #$index', style: const TextStyle(color: Colors.white)),
+        centerTitle: true,
+      ),
+      body: Center(
+        child: Hero(
+          tag: 'img_${image.path}',
+          child: InteractiveViewer(
+            minScale: 1,
+            maxScale: 4,
+            child: Image.file(image, fit: BoxFit.contain),
+          ),
+        ),
+      ),
+    );
+  }
+}
