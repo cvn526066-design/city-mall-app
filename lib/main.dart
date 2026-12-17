@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +13,19 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
 
 List<CameraDescription> cameras = [];
+
+const List<String> adhkar = [
+  'سبحان الله وبحمده، سبحان الله العظيم',
+  'لا إله إلا الله وحده لا شريك له',
+  'اللهم صلِّ وسلِّم على نبينا محمد',
+  'أستغفر الله العظيم وأتوب إليه',
+  'لا حول ولا قوة إلا بالله',
+  'الحمد لله رب العالمين',
+  'سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر',
+  'اللهم إني أسألك رزقاً حلالاً طيباً',
+  'حسبي الله ونعم الوكيل',
+  'اللهم بارك لنا فيما رزقتنا',
+];
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,12 +66,13 @@ class CityMallApp extends StatelessWidget {
       title: 'سيتي مول - محاسبة',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF5F7FA),
+        scaffoldBackgroundColor: const Color(0xFFF0F4F8),
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF1565C0),
           primary: const Color(0xFF1565C0),
           secondary: const Color(0xFFD32F2F),
         ),
+        fontFamily: 'Cairo',
       ),
       home: const WelcomeScreen(),
     );
@@ -91,7 +107,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         width: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF0D47A1), Color(0xFF1E88E5)],
+            colors: [Color(0xFF0D47A1), Color(0xFF1E88E5), Color(0xFF42A5F5)],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
@@ -113,7 +129,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             const SizedBox(height: 30),
             const Text(
               'مرحباً بك في سيتي مول',
-              style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
+              style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
               textDirection: ui.TextDirection.rtl,
             ),
             const SizedBox(height: 10),
@@ -149,16 +165,24 @@ class _MainScreenState extends State<MainScreen> {
     ];
     return Scaffold(
       body: screens[_currentIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (i) => setState(() => _currentIndex = i),
-        backgroundColor: Colors.white,
-        selectedItemColor: const Color(0xFF1565C0),
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.camera_alt), label: 'المحاسبة'),
-          BottomNavigationBarItem(icon: Icon(Icons.folder), label: 'السجل'),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 12, offset: Offset(0, -3))],
+        ),
+        child: BottomNavigationBar(
+          currentIndex: _currentIndex,
+          onTap: (i) => setState(() => _currentIndex = i),
+          backgroundColor: Colors.white,
+          selectedItemColor: const Color(0xFF1565C0),
+          unselectedItemColor: Colors.grey,
+          selectedFontSize: 13,
+          unselectedFontSize: 12,
+          type: BottomNavigationBarType.fixed,
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.camera_alt), label: 'المحاسبة'),
+            BottomNavigationBarItem(icon: Icon(Icons.folder_special), label: 'السجل'),
+          ],
+        ),
       ),
     );
   }
@@ -446,14 +470,22 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1565C0),
+        elevation: 0,
         title: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Image.asset('logo.png', height: 34),
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Image.asset('logo.png', height: 32),
+            ),
             const SizedBox(width: 10),
             const Text(
               'سيتي مول - المحاسبة',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
             ),
           ],
         ),
@@ -463,11 +495,13 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
+            const AdhkarBanner(),
+            const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _currencyCard('الليرة السورية', 'SYP', totalSyp.toStringAsFixed(0), countSyp, const Color(0xFF1565C0))),
+                Expanded(child: _currencyCard('الليرة السورية', 'SYP', totalSyp.toStringAsFixed(0), countSyp, const Color(0xFF1565C0), const Color(0xFF42A5F5))),
                 const SizedBox(width: 12),
-                Expanded(child: _currencyCard('الدولار', 'USD', totalUsd.toStringAsFixed(2), countUsd, const Color(0xFFD32F2F))),
+                Expanded(child: _currencyCard('الدولار', 'USD', totalUsd.toStringAsFixed(2), countUsd, const Color(0xFFB71C1C), const Color(0xFFEF5350))),
               ],
             ),
             const SizedBox(height: 12),
@@ -478,12 +512,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Image.asset('logo.png', height: 120, opacity: const AlwaysStoppedAnimation(0.4)),
+                          Image.asset('logo.png', height: 120, opacity: const AlwaysStoppedAnimation(0.35)),
                           const SizedBox(height: 16),
                           const Text(
                             'اضغط على زر ابدأ لفتح الكاميرا\nوتصوير إشعارات الشام كاش',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 18, color: Colors.black54),
+                            style: TextStyle(fontSize: 17, color: Colors.black54),
                           ),
                         ],
                       ),
@@ -503,6 +537,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: isWorking ? const Color(0xFFD32F2F) : const Color(0xFF1565C0),
                   foregroundColor: Colors.white,
+                  elevation: 4,
+                  shadowColor: Colors.black45,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                 ),
               ),
@@ -513,22 +549,109 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _currencyCard(String title, String code, String amount, int count, Color color) {
+  Widget _currencyCard(String title, String code, String amount, int count, Color color1, Color color2) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withOpacity(0.3), width: 2),
-        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 4))],
+        gradient: LinearGradient(colors: [color1, color2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(color: color1.withOpacity(0.35), blurRadius: 12, offset: const Offset(0, 6)),
+        ],
       ),
       child: Column(
         children: [
-          Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
+          Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white)),
+          const SizedBox(height: 8),
+          FittedBox(
+            child: Text('$code $amount', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+          ),
           const SizedBox(height: 6),
-          Text('$code $amount', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text('الإشعارات: $count', style: const TextStyle(fontSize: 13, color: Colors.black54)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.25),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text('الإشعارات: $count', style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== قسم الأذكار المتحرك ====================
+class AdhkarBanner extends StatefulWidget {
+  const AdhkarBanner({super.key});
+  @override
+  State<AdhkarBanner> createState() => _AdhkarBannerState();
+}
+
+class _AdhkarBannerState extends State<AdhkarBanner> {
+  int _index = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted) {
+        setState(() {
+          _index = (_index + 1) % adhkar.length;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFE3F2FD), Color(0xFFBBDEFB)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF90CAF9), width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))],
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_awesome, color: Color(0xFF1565C0)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 700),
+              transitionBuilder: (child, animation) {
+                final slide = Tween<Offset>(begin: const Offset(0.2, 0), end: Offset.zero).animate(animation);
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(position: slide, child: child),
+                );
+              },
+              child: Text(
+                adhkar[_index],
+                key: ValueKey<int>(_index),
+                textAlign: TextAlign.center,
+                textDirection: ui.TextDirection.rtl,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF0D47A1),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -635,17 +758,18 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         GestureDetector(
           onTap: _capture,
           child: Container(
-            height: 64,
-            width: 64,
+            height: 66,
+            width: 66,
             decoration: BoxDecoration(
               color: _isCapturing ? Colors.grey : const Color(0xFFD32F2F),
               shape: BoxShape.circle,
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4))],
             ),
             child: const Icon(Icons.camera_alt, color: Colors.white, size: 30),
           ),
         ),
         const SizedBox(height: 6),
-        const Text('صوّر الإشعار', style: TextStyle(color: Colors.black54)),
+        const Text('صوّر الإشعار', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
       ],
     );
   }
@@ -707,19 +831,20 @@ class SummaryScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1565C0),
-        title: const Text('ملخص الجلسة', style: TextStyle(color: Colors.white)),
+        title: const Text('ملخص الجلسة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         centerTitle: true,
+        iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
             const SizedBox(height: 10),
-            _summaryCard('الليرة السورية', 'SYP ${totalSyp.toStringAsFixed(0)}', 'عدد الإشعارات: $countSyp', const Color(0xFF1565C0)),
+            _summaryCard('الليرة السورية', 'SYP ${totalSyp.toStringAsFixed(0)}', 'عدد الإشعارات: $countSyp', const Color(0xFF1565C0), const Color(0xFF42A5F5)),
             const SizedBox(height: 16),
-            _summaryCard('الدولار', 'USD ${totalUsd.toStringAsFixed(2)}', 'عدد الإشعارات: $countUsd', const Color(0xFFD32F2F)),
+            _summaryCard('الدولار', 'USD ${totalUsd.toStringAsFixed(2)}', 'عدد الإشعارات: $countUsd', const Color(0xFFB71C1C), const Color(0xFFEF5350)),
             const SizedBox(height: 16),
-            _summaryCard('الصور الكلية', '$totalImages صورة', 'محفوظة في مجلد الجلسة', Colors.green),
+            _summaryCard('الصور الكلية', '$totalImages صورة', 'محفوظة في مجلد الجلسة', const Color(0xFF2E7D32), const Color(0xFF66BB6A)),
             const Spacer(),
             SizedBox(
               width: double.infinity,
@@ -727,7 +852,7 @@ class SummaryScreen extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.check_circle),
-                label: const Text('تم', style: TextStyle(fontSize: 20)),
+                label: const Text('تم', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF1565C0),
                   foregroundColor: Colors.white,
@@ -741,30 +866,33 @@ class SummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _summaryCard(String title, String amount, String count, Color color) {
+  Widget _summaryCard(String title, String amount, String count, Color c1, Color c2) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.4), width: 2),
-        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))],
+        gradient: LinearGradient(colors: [c1, c2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: c1.withOpacity(0.35), blurRadius: 12, offset: const Offset(0, 6))],
       ),
       child: Column(
         children: [
-          Text(title, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
+          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
           const SizedBox(height: 12),
-          Text(amount, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+          Text(amount, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
           const SizedBox(height: 8),
-          Text(count, style: const TextStyle(fontSize: 16, color: Colors.black54)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.25), borderRadius: BorderRadius.circular(12)),
+            child: Text(count, style: const TextStyle(fontSize: 15, color: Colors.white, fontWeight: FontWeight.w600)),
+          ),
         ],
       ),
     );
   }
 }
 
-// ==================== شاشة السجل ====================
+// ==================== شاشة السجل (مجلدات) ====================
 class SessionsScreen extends StatefulWidget {
   const SessionsScreen({super.key});
   @override
@@ -773,6 +901,7 @@ class SessionsScreen extends StatefulWidget {
 
 class _SessionsScreenState extends State<SessionsScreen> {
   List<Map<String, dynamic>> sessions = [];
+  bool _loading = true;
 
   @override
   void initState() {
@@ -781,11 +910,13 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 
   Future<void> _loadSessions() async {
+    setState(() => _loading = true);
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList('sessions') ?? [];
     setState(() {
       sessions = list.map((e) => jsonDecode(e) as Map<String, dynamic>).toList();
       sessions = sessions.reversed.toList();
+      _loading = false;
     });
   }
 
@@ -808,44 +939,114 @@ class _SessionsScreenState extends State<SessionsScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1565C0),
-        title: const Text('السجل', style: TextStyle(color: Colors.white)),
+        title: const Text('السجل - المجلدات', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
-      body: sessions.isEmpty
-          ? const Center(child: Text('لا يوجد جلسات محفوظة', style: TextStyle(fontSize: 18, color: Colors.black54)))
-          : ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: sessions.length,
-              itemBuilder: (context, i) {
-                final s = sessions[i];
-                final date = DateTime.parse(s['date']);
-                final dateStr = DateFormat('yyyy-MM-dd HH:mm').format(date);
-                return Card(
-                  margin: const EdgeInsets.symmetric(vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(12),
-                    title: Text('جلسة: $dateStr', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(
-                      'سوري: ${s['totalSyp']} (${s['countSyp']} إشعار)\nدولار: ${s['totalUsd']} (${s['countUsd']} إشعار)\nصور: ${s['totalImages']}',
-                    ),
-                    isThreeLine: true,
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      onPressed: () => _showDeleteDialog(i, s),
-                    ),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => SessionDetailScreen(session: s),
-                        ),
-                      );
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : sessions.isEmpty
+              ? _emptyState()
+              : RefreshIndicator(
+                  onRefresh: _loadSessions,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: sessions.length,
+                    itemBuilder: (context, i) {
+                      final s = sessions[i];
+                      final date = DateTime.parse(s['date']);
+                      final dateStr = DateFormat('yyyy-MM-dd').format(date);
+                      final timeStr = DateFormat('HH:mm').format(date);
+                      return _folderCard(i, s, dateStr, timeStr);
                     },
                   ),
-                );
-              },
+                ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.folder_off, size: 80, color: Colors.grey.shade400),
+          const SizedBox(height: 16),
+          const Text('لا يوجد جلسات محفوظة بعد', style: TextStyle(fontSize: 18, color: Colors.black54)),
+          const SizedBox(height: 8),
+          const Text('ابدأ جلسة جديدة وسيتم حفظها هنا تلقائياً', style: TextStyle(fontSize: 14, color: Colors.black38)),
+        ],
+      ),
+    );
+  }
+
+  Widget _folderCard(int idx, Map<String, dynamic> s, String dateStr, String timeStr) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        elevation: 3,
+        borderRadius: BorderRadius.circular(18),
+        color: Colors.white,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SessionDetailScreen(session: s)),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xFF1565C0), Color(0xFF42A5F5)]),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.folder_special, color: Colors.white, size: 32),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('جلسة $dateStr', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 3),
+                      Text('الوقت: $timeStr', style: const TextStyle(fontSize: 13, color: Colors.black54)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          _chip('سوري ${s['totalSyp']}', const Color(0xFF1565C0)),
+                          _chip('دولار ${s['totalUsd']}', const Color(0xFFD32F2F)),
+                          _chip('${s['totalImages']} صورة', const Color(0xFF2E7D32)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  onPressed: () => _showDeleteDialog(idx, s),
+                ),
+              ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withOpacity(0.4)),
+      ),
+      child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
     );
   }
 
@@ -853,16 +1054,24 @@ class _SessionsScreenState extends State<SessionsScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('حذف الجلسة'),
-        content: const Text('هل تريد حذف الجلسة وجميع صورها؟'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.red),
+            SizedBox(width: 8),
+            Text('حذف الجلسة'),
+          ],
+        ),
+        content: const Text('هل تريد حذف الجلسة وجميع صورها؟ لا يمكن التراجع!'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          TextButton(
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () {
               Navigator.pop(ctx);
               _deleteSession(idx, session);
             },
-            child: const Text('حذف', style: TextStyle(color: Colors.red)),
+            child: const Text('حذف', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -870,7 +1079,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة ====================
+// ==================== تفاصيل الجلسة (تقرير + صور) ====================
 class SessionDetailScreen extends StatelessWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -879,21 +1088,20 @@ class SessionDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final folder = session['folder'] as String?;
     List<File> images = [];
-    String report = '';
     if (folder != null) {
       final dir = Directory(folder);
       if (dir.existsSync()) {
         for (final f in dir.listSync()) {
           if (f is File && f.path.endsWith('.jpg')) images.add(f);
-          if (f is File && f.path.endsWith('.txt')) report = f.readAsStringSync();
         }
       }
     }
+    images.sort((a, b) => a.path.compareTo(b.path));
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1565C0),
-        title: const Text('تفاصيل الجلسة', style: TextStyle(color: Colors.white)),
+        title: const Text('تفاصيل الجلسة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
       body: SingleChildScrollView(
@@ -901,41 +1109,167 @@ class SessionDetailScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (report.isNotEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.blue.withOpacity(0.3)),
-                ),
-                child: Text(
-                  report,
-                  style: const TextStyle(fontSize: 14, height: 1.6),
-                  textDirection: ui.TextDirection.rtl,
-                ),
-              ),
-            const SizedBox(height: 16),
-            Text('الصور (${images.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 10),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
-              ),
-              itemCount: images.length,
-              itemBuilder: (context, i) {
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.file(images[i], fit: BoxFit.cover),
-                );
-              },
+            _buildReportCard(),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                const Icon(Icons.photo_library, color: Color(0xFF1565C0)),
+                const SizedBox(width: 8),
+                Text('الصور (${images.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
             ),
+            const SizedBox(height: 10),
+            images.isEmpty
+                ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('لا يوجد صور')))
+                : GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                    ),
+                    itemCount: images.length,
+                    itemBuilder: (context, i) {
+                      return GestureDetector(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => _FullImageScreen(image: images[i], index: i + 1),
+                            ),
+                          );
+                        },
+                        child: Hero(
+                          tag: 'img_${images[i].path}',
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.file(images[i], fit: BoxFit.cover),
+                                  Positioned(
+                                    top: 6,
+                                    right: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withOpacity(0.6),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text('#${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReportCard() {
+    final date = DateTime.parse(session['date']);
+    final dateStr = DateFormat('yyyy-MM-dd HH:mm').format(date);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF1565C0).withOpacity(0.25), width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 12, offset: Offset(0, 6))],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Color(0xFF1565C0), Color(0xFF42A5F5)]),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+            ),
+            child: Column(
+              children: [
+                const Icon(Icons.receipt_long, color: Colors.white, size: 36),
+                const SizedBox(height: 6),
+                const Text('تقرير الجلسة', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(dateStr, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _reportRow('عدد إشعارات السوري', '${session['countSyp']}', const Color(0xFF1565C0)),
+                _reportDivider(),
+                _reportRow('مجموع السوري', '${session['totalSyp']} ل.س', const Color(0xFF1565C0)),
+                _reportDivider(),
+                _reportRow('عدد إشعارات الدولار', '${session['countUsd']}', const Color(0xFFD32F2F)),
+                _reportDivider(),
+                _reportRow('مجموع الدولار', '${session['totalUsd']} \$', const Color(0xFFD32F2F)),
+                _reportDivider(),
+                _reportRow('عدد الصور الكلي', '${session['totalImages']}', const Color(0xFF2E7D32)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportRow(String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 15, color: Colors.black54)),
+          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportDivider() => Divider(color: Colors.grey.withOpacity(0.25), height: 1);
+}
+
+// ==================== عرض الصورة بحجم كامل ====================
+class _FullImageScreen extends StatelessWidget {
+  final File image;
+  final int index;
+  const _FullImageScreen({required this.image, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('صورة #$index', style: const TextStyle(color: Colors.white)),
+        centerTitle: true,
+      ),
+      body: Center(
+        child: Hero(
+          tag: 'img_${image.path}',
+          child: InteractiveViewer(
+            minScale: 1,
+            maxScale: 4,
+            child: Image.file(image, fit: BoxFit.contain),
+          ),
         ),
       ),
     );
