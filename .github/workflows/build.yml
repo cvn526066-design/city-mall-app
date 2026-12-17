@@ -26,6 +26,19 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Create Flutter project scaffold
+        run: |
+          flutter create --org com.citymall --project-name city_mall_app temp_project
+          cp -r temp_project/android .
+          cp -r temp_project/ios .
+          cp -r temp_project/web .
+          cp -r temp_project/linux .
+          cp -r temp_project/macos .
+          cp -r temp_project/windows .
+          cp temp_project/analysis_options.yaml .
+          cp temp_project/.gitignore .
+          rm -rf temp_project
+
       - name: Get dependencies
         run: flutter pub get
 
