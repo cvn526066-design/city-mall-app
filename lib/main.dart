@@ -6,21 +6,31 @@ import 'package:camera/camera.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
 
 List<CameraDescription> cameras = [];
-final FlutterLocalNotificationsPlugin localNotif = FlutterLocalNotificationsPlugin();
-
-const int ONGOING_NOTIF_ID = 100;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-  const initSettings = InitializationSettings(android: androidSettings);
-  await localNotif.initialize(initSettings);
+  FlutterForegroundTask.init(
+    androidNotificationOptions: AndroidNotificationOptions(
+      channelId: 'city_mall_session',
+      channelName: 'جلسة المحاسبة',
+      channelDescription: 'إشعار ثابت أثناء عمل الجلسة',
+      channelImportance: NotificationChannelImportance.LOW,
+      priority: NotificationPriority.LOW,
+    ),
+    iosNotificationOptions: const IOSNotificationOptions(),
+    foregroundTaskOptions: ForegroundTaskOptions(
+      eventAction: ForegroundTaskEventAction.nothing(),
+      autoRunOnBoot: false,
+      allowWakeLock: true,
+      allowWifiLock: false,
+    ),
+  );
 
   try {
     cameras = await availableCameras();
@@ -29,31 +39,6 @@ Future<void> main() async {
   }
 
   runApp(const CityMallApp());
-}
-
-Future<void> showOngoingNotification() async {
-  const androidDetails = AndroidNotificationDetails(
-    'city_mall_session',
-    'جلسة المحاسبة',
-    channelDescription: 'إشعار ثابت أثناء عمل الجلسة',
-    importance: Importance.low,
-    priority: Priority.low,
-    ongoing: true,
-    autoCancel: false,
-    showWhen: false,
-    icon: '@mipmap/ic_launcher',
-  );
-  const details = NotificationDetails(android: androidDetails);
-  await localNotif.show(
-    ONGOING_NOTIF_ID,
-    'سيتي مول - الجلسة شغالة',
-    'المحاسبة تعمل حالياً... لا توقفها إلا بزر إيقاف',
-    details,
-  );
-}
-
-Future<void> cancelOngoingNotification() async {
-  await localNotif.cancel(ONGOING_NOTIF_ID);
 }
 
 class CityMallApp extends StatelessWidget {
@@ -218,7 +203,11 @@ class _HomeScreenState extends State<HomeScreen> {
     await sessionDir.create(recursive: true);
     currentSessionFolder = sessionDir.path;
 
-    await showOngoingNotification();
+    await FlutterForegroundTask.startService(
+      serviceId: 100,
+      notificationTitle: 'سيتي مول - الجلسة شغالة',
+      notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
+    );
 
     setState(() {
       isWorking = true;
@@ -232,7 +221,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _stopWorking() async {
-    await cancelOngoingNotification();
+    await FlutterForegroundTask.stopService();
     await _saveSessionReport();
     setState(() => isWorking = false);
     if (!mounted) return;
@@ -294,11 +283,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.setStringList('sessions', list);
   }
 
-  // ⚠️ هنا التعديل الجديد: تأكيد قبل الحفظ
   Future<void> _onReceiptParsed(ParsedReceipt receipt, String imagePath) async {
-    // فحص التكرار
     if (receipt.transactionId.isNotEmpty && processedIds.contains(receipt.transactionId)) {
-      // احذف الصورة المكررة
       try { await File(imagePath).delete(); } catch (_) {}
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -308,7 +294,6 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    // عرض مربع الحوار
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -347,15 +332,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (confirmed == true) {
-      // احفظ الصورة وأضف المبلغ
       if (receipt.transactionId.isNotEmpty) processedIds.add(receipt.transactionId);
-      String savedPath = imagePath;
       if (currentSessionFolder != null) {
         final ts = DateFormat('HH-mm-ss-SSS').format(DateTime.now());
         final newPath = '$currentSessionFolder/img_$ts.jpg';
         try {
           await File(imagePath).copy(newPath);
-          savedPath = newPath;
         } catch (_) {}
       }
       setState(() {
@@ -378,7 +360,6 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     } else {
-      // إعادة المحاولة - احذف الصورة المؤقتة
       try { await File(imagePath).delete(); } catch (_) {}
     }
   }
