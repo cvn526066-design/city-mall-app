@@ -201,7 +201,8 @@ class _HomeScreenState extends State<HomeScreen> {
         totalImages = prefs.getInt('totalImages') ?? 0;
         currentSessionFolder = prefs.getString('currentSessionFolder');
       });
-      if (!FlutterForegroundTask.isRunningService) {
+      final isRunning = await FlutterForegroundTask.isRunningService;
+      if (!isRunning) {
         await FlutterForegroundTask.startService(
           serviceId: 100,
           notificationTitle: 'سيتي مول - الجلسة شغالة',
