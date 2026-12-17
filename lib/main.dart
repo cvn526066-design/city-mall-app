@@ -11,6 +11,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:share_plus/share_plus.dart';
 
 List<CameraDescription> cameras = [];
 
@@ -27,8 +30,45 @@ const List<String> adhkar = [
   'اللهم بارك لنا فيما رزقتنا',
 ];
 
+class ReceiptItem {
+  final String currency;
+  final double amount;
+  final String transactionId;
+  final DateTime dateTime;
+  final String imagePath;
+
+  ReceiptItem({
+    required this.currency,
+    required this.amount,
+    required this.transactionId,
+    required this.dateTime,
+    required this.imagePath,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'currency': currency,
+        'amount': amount,
+        'transactionId': transactionId,
+        'dateTime': dateTime.toIso8601String(),
+        'imagePath': imagePath,
+      };
+
+  factory ReceiptItem.fromJson(Map<String, dynamic> j) => ReceiptItem(
+        currency: j['currency'],
+        amount: (j['amount'] as num).toDouble(),
+        transactionId: j['transactionId'] ?? '',
+        dateTime: DateTime.parse(j['dateTime']),
+        imagePath: j['imagePath'] ?? '',
+      );
+}
+
+final ValueNotifier<bool> isDarkMode = ValueNotifier(false);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  final prefs = await SharedPreferences.getInstance();
+  isDarkMode.value = prefs.getBool('darkMode') ?? false;
 
   FlutterForegroundTask.init(
     androidNotificationOptions: AndroidNotificationOptions(
@@ -61,20 +101,39 @@ class CityMallApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'سيتي مول - محاسبة',
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF0F4F8),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1565C0),
-          primary: const Color(0xFF1565C0),
-          secondary: const Color(0xFFD32F2F),
-        ),
-        fontFamily: 'Cairo',
-      ),
-      home: const WelcomeScreen(),
+    return ValueListenableBuilder<bool>(
+      valueListenable: isDarkMode,
+      builder: (context, dark, _) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'سيتي مول - محاسبة',
+          themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+          theme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.light,
+            scaffoldBackgroundColor: const Color(0xFFF0F4F8),
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF1565C0),
+              primary: const Color(0xFF1565C0),
+              secondary: const Color(0xFFD32F2F),
+            ),
+            fontFamily: 'Cairo',
+          ),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.dark,
+            scaffoldBackgroundColor: const Color(0xFF121212),
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF1565C0),
+              primary: const Color(0xFF42A5F5),
+              secondary: const Color(0xFFEF5350),
+              brightness: Brightness.dark,
+            ),
+            fontFamily: 'Cairo',
+          ),
+          home: const WelcomeScreen(),
+        );
+      },
     );
   }
 }
@@ -147,7 +206,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 }
 
-// ==================== الشاشة الرئيسية مع التنقل السفلي ====================
+// ==================== الشاشة الرئيسية ====================
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
   @override
@@ -172,8 +231,7 @@ class _MainScreenState extends State<MainScreen> {
         child: BottomNavigationBar(
           currentIndex: _currentIndex,
           onTap: (i) => setState(() => _currentIndex = i),
-          backgroundColor: Colors.white,
-          selectedItemColor: const Color(0xFF1565C0),
+          selectedItemColor: Theme.of(context).colorScheme.primary,
           unselectedItemColor: Colors.grey,
           selectedFontSize: 13,
           unselectedFontSize: 12,
@@ -203,13 +261,21 @@ class _HomeScreenState extends State<HomeScreen> {
   int totalImages = 0;
   bool isWorking = false;
   String? currentSessionFolder;
+  DateTime? sessionStartTime;
   final Set<String> processedIds = {};
+  final List<ReceiptItem> currentReceipts = [];
   bool _restored = false;
 
   @override
   void initState() {
     super.initState();
     _restoreState();
+  }
+
+  Future<void> _playSound() async {
+    try {
+      SystemSound.play(SystemSoundType.click);
+    } catch (_) {}
   }
 
   Future<void> _restoreState() async {
@@ -224,6 +290,16 @@ class _HomeScreenState extends State<HomeScreen> {
         countUsd = prefs.getInt('countUsd') ?? 0;
         totalImages = prefs.getInt('totalImages') ?? 0;
         currentSessionFolder = prefs.getString('currentSessionFolder');
+        final startStr = prefs.getString('sessionStartTime');
+        if (startStr != null && startStr.isNotEmpty) {
+          sessionStartTime = DateTime.tryParse(startStr);
+        }
+        final receiptsStr = prefs.getString('currentReceipts');
+        if (receiptsStr != null && receiptsStr.isNotEmpty) {
+          final List<dynamic> decoded = jsonDecode(receiptsStr);
+          currentReceipts.clear();
+          currentReceipts.addAll(decoded.map((e) => ReceiptItem.fromJson(e as Map<String, dynamic>)));
+        }
       });
       final isRunning = await FlutterForegroundTask.isRunningService;
       if (!isRunning) {
@@ -246,6 +322,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.setInt('countUsd', countUsd);
     await prefs.setInt('totalImages', totalImages);
     await prefs.setString('currentSessionFolder', currentSessionFolder ?? '');
+    await prefs.setString('sessionStartTime', sessionStartTime?.toIso8601String() ?? '');
+    await prefs.setString('currentReceipts', jsonEncode(currentReceipts.map((e) => e.toJson()).toList()));
   }
 
   Future<void> _clearState() async {
@@ -257,6 +335,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.remove('countUsd');
     await prefs.remove('totalImages');
     await prefs.remove('currentSessionFolder');
+    await prefs.remove('sessionStartTime');
+    await prefs.remove('currentReceipts');
   }
 
   Future<void> _requestPermissions() async {
@@ -276,12 +356,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final baseDir = await getApplicationDocumentsDirectory();
-    final ts = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
+    final now = DateTime.now();
+    final ts = DateFormat('yyyy-MM-dd_HH-mm-ss').format(now);
     final sessionDir = Directory('${baseDir.path}/sessions/session_$ts');
     await sessionDir.create(recursive: true);
 
     setState(() {
       currentSessionFolder = sessionDir.path;
+      sessionStartTime = now;
       isWorking = true;
       totalSyp = 0;
       totalUsd = 0;
@@ -289,6 +371,7 @@ class _HomeScreenState extends State<HomeScreen> {
       countUsd = 0;
       totalImages = 0;
       processedIds.clear();
+      currentReceipts.clear();
     });
     await _saveState();
 
@@ -326,12 +409,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final dir = Directory(currentSessionFolder!);
     if (!await dir.exists()) return;
 
-    final now = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
+    final now = DateTime.now();
+    final dateStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(now);
+
     final report = '''
 ========================================
        سيتي مول - تقرير الجلسة
 ========================================
-التاريخ: $now
+التاريخ: $dateStr
+وقت البدء: ${sessionStartTime != null ? DateFormat('yyyy-MM-dd HH:mm:ss').format(sessionStartTime!) : '-'}
 
 --- الليرة السورية ---
 عدد الإشعارات: $countSyp
@@ -350,13 +436,15 @@ class _HomeScreenState extends State<HomeScreen> {
     await file.writeAsString(report);
 
     final meta = {
-      'date': DateTime.now().toIso8601String(),
+      'date': now.toIso8601String(),
+      'sessionStart': sessionStartTime?.toIso8601String() ?? now.toIso8601String(),
       'totalSyp': totalSyp,
       'totalUsd': totalUsd,
       'countSyp': countSyp,
       'countUsd': countUsd,
       'totalImages': totalImages,
       'folder': currentSessionFolder,
+      'receipts': currentReceipts.map((e) => e.toJson()).toList(),
     };
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList('sessions') ?? [];
@@ -414,13 +502,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (confirmed == true) {
       if (receipt.transactionId.isNotEmpty) processedIds.add(receipt.transactionId);
+      String savedPath = '';
       if (currentSessionFolder != null) {
         final ts = DateFormat('HH-mm-ss-SSS').format(DateTime.now());
-        final newPath = '$currentSessionFolder/img_$ts.jpg';
+        savedPath = '$currentSessionFolder/img_$ts.jpg';
         try {
-          await File(imagePath).copy(newPath);
-        } catch (_) {}
+          await File(imagePath).copy(savedPath);
+        } catch (_) {
+          savedPath = imagePath;
+        }
       }
+      await _playSound();
+
       setState(() {
         totalImages++;
         if (receipt.currency == 'SYP') {
@@ -430,6 +523,13 @@ class _HomeScreenState extends State<HomeScreen> {
           totalUsd += receipt.amount;
           countUsd++;
         }
+        currentReceipts.add(ReceiptItem(
+          currency: receipt.currency,
+          amount: receipt.amount,
+          transactionId: receipt.transactionId,
+          dateTime: DateTime.now(),
+          imagePath: savedPath,
+        ));
       });
       await _saveState();
       if (mounted) {
@@ -462,10 +562,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     if (!_restored) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+
+    final dateStr = DateFormat('yyyy/MM/dd').format(DateTime.now());
+    final dayName = _arabicDayName(DateTime.now().weekday);
 
     return Scaffold(
       appBar: AppBar(
@@ -476,10 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Container(
               padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-              ),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
               child: Image.asset('logo.png', height: 32),
             ),
             const SizedBox(width: 10),
@@ -490,12 +588,51 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            icon: Icon(isDarkMode.value ? Icons.light_mode : Icons.dark_mode, color: Colors.white),
+            onPressed: () async {
+              isDarkMode.value = !isDarkMode.value;
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setBool('darkMode', isDarkMode.value);
+            },
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
-            const AdhkarBanner(),
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
+                    ),
+                    child: Column(
+                      children: [
+                        Text(dayName, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(dateStr, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  flex: 2,
+                  child: AdhkarBanner(),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -549,15 +686,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String _arabicDayName(int weekday) {
+    const names = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
+    return names[weekday - 1];
+  }
+
   Widget _currencyCard(String title, String code, String amount, int count, Color color1, Color color2) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         gradient: LinearGradient(colors: [color1, color2], begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: color1.withOpacity(0.35), blurRadius: 12, offset: const Offset(0, 6)),
-        ],
+        boxShadow: [BoxShadow(color: color1.withOpacity(0.35), blurRadius: 12, offset: const Offset(0, 6))],
       ),
       child: Column(
         children: [
@@ -569,10 +709,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.25),
-              borderRadius: BorderRadius.circular(10),
-            ),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.25), borderRadius: BorderRadius.circular(10)),
             child: Text('الإشعارات: $count', style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600)),
           ),
         ],
@@ -581,7 +718,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-// ==================== قسم الأذكار المتحرك ====================
+// ==================== الأذكار ====================
 class AdhkarBanner extends StatefulWidget {
   const AdhkarBanner({super.key});
   @override
@@ -596,11 +733,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) {
-        setState(() {
-          _index = (_index + 1) % adhkar.length;
-        });
-      }
+      if (mounted) setState(() => _index = (_index + 1) % adhkar.length);
     });
   }
 
@@ -612,23 +745,22 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFE3F2FD), Color(0xFFBBDEFB)],
+        gradient: LinearGradient(
+          colors: isDark ? [const Color(0xFF1E3A5F), const Color(0xFF0D253F)] : [const Color(0xFFE3F2FD), const Color(0xFFBBDEFB)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF90CAF9), width: 1.5),
-        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: isDark ? const Color(0xFF42A5F5).withOpacity(0.3) : const Color(0xFF90CAF9), width: 1.5),
       ),
       child: Row(
         children: [
-          const Icon(Icons.auto_awesome, color: Color(0xFF1565C0)),
-          const SizedBox(width: 10),
+          Icon(Icons.auto_awesome, color: isDark ? const Color(0xFF90CAF9) : const Color(0xFF1565C0), size: 20),
+          const SizedBox(width: 8),
           Expanded(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 700),
@@ -644,10 +776,10 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
                 key: ValueKey<int>(_index),
                 textAlign: TextAlign.center,
                 textDirection: ui.TextDirection.rtl,
-                style: const TextStyle(
-                  fontSize: 15,
+                style: TextStyle(
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF0D47A1),
+                  color: isDark ? const Color(0xFFBBDEFB) : const Color(0xFF0D47A1),
                 ),
               ),
             ),
@@ -658,7 +790,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== شاشة الكاميرا ====================
+// ==================== الكاميرا ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -775,7 +907,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   }
 }
 
-// ==================== نموذج الإشعار + التحليل ====================
+// ==================== تحليل الإشعار ====================
 class ParsedReceipt {
   final String currency;
   final double amount;
@@ -807,7 +939,7 @@ ParsedReceipt? parseReceipt(String text) {
   return ParsedReceipt(currency: currency, amount: amount, transactionId: txId);
 }
 
-// ==================== شاشة الملخص ====================
+// ==================== الملخص ====================
 class SummaryScreen extends StatelessWidget {
   final double totalSyp;
   final double totalUsd;
@@ -892,7 +1024,7 @@ class SummaryScreen extends StatelessWidget {
   }
 }
 
-// ==================== شاشة السجل (مجلدات) ====================
+// ==================== السجل ====================
 class SessionsScreen extends StatefulWidget {
   const SessionsScreen({super.key});
   @override
@@ -902,6 +1034,9 @@ class SessionsScreen extends StatefulWidget {
 class _SessionsScreenState extends State<SessionsScreen> {
   List<Map<String, dynamic>> sessions = [];
   bool _loading = true;
+  String _searchQuery = '';
+  String _filterCurrency = 'all';
+  DateTime? _filterDate;
 
   @override
   void initState() {
@@ -920,7 +1055,26 @@ class _SessionsScreenState extends State<SessionsScreen> {
     });
   }
 
-  Future<void> _deleteSession(int idx, Map<String, dynamic> session) async {
+  List<Map<String, dynamic>> get _filteredSessions {
+    return sessions.where((s) {
+      final date = DateTime.parse(s['date']);
+      if (_filterDate != null) {
+        if (date.year != _filterDate!.year || date.month != _filterDate!.month || date.day != _filterDate!.day) {
+          return false;
+        }
+      }
+      if (_filterCurrency == 'SYP' && ((s['countSyp'] ?? 0) as int) == 0) return false;
+      if (_filterCurrency == 'USD' && ((s['countUsd'] ?? 0) as int) == 0) return false;
+      if (_searchQuery.isNotEmpty) {
+        final receipts = (s['receipts'] ?? []) as List;
+        final match = receipts.any((r) => (r['transactionId'] ?? '').toString().contains(_searchQuery));
+        if (!match && !s['date'].toString().contains(_searchQuery)) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> _deleteSession(Map<String, dynamic> session) async {
     final folder = session['folder'] as String?;
     if (folder != null) {
       final dir = Directory(folder);
@@ -928,38 +1082,102 @@ class _SessionsScreenState extends State<SessionsScreen> {
     }
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList('sessions') ?? [];
+    final idx = sessions.indexOf(session);
     final originalIdx = list.length - 1 - idx;
-    list.removeAt(originalIdx);
+    if (originalIdx >= 0 && originalIdx < list.length) list.removeAt(originalIdx);
     await prefs.setStringList('sessions', list);
     _loadSessions();
   }
 
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _filterDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) setState(() => _filterDate = picked);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filtered = _filteredSessions;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1565C0),
         title: const Text('السجل - المجلدات', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : sessions.isEmpty
-              ? _emptyState()
-              : RefreshIndicator(
-                  onRefresh: _loadSessions,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: sessions.length,
-                    itemBuilder: (context, i) {
-                      final s = sessions[i];
-                      final date = DateTime.parse(s['date']);
-                      final dateStr = DateFormat('yyyy-MM-dd').format(date);
-                      final timeStr = DateFormat('HH:mm').format(date);
-                      return _folderCard(i, s, dateStr, timeStr);
-                    },
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                TextField(
+                  decoration: InputDecoration(
+                    hintText: 'بحث برقم العملية أو التاريخ...',
+                    prefixIcon: const Icon(Icons.search),
+                    filled: true,
+                    fillColor: Theme.of(context).cardColor,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   ),
+                  onChanged: (v) => setState(() => _searchQuery = v),
                 ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _filterChip('الكل', 'all'),
+                    const SizedBox(width: 6),
+                    _filterChip('سوري', 'SYP'),
+                    const SizedBox(width: 6),
+                    _filterChip('دولار', 'USD'),
+                    const Spacer(),
+                    ActionChip(
+                      avatar: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(_filterDate == null ? 'التاريخ' : DateFormat('yyyy/MM/dd').format(_filterDate!)),
+                      onPressed: _pickDate,
+                    ),
+                    if (_filterDate != null)
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.red),
+                        onPressed: () => setState(() => _filterDate = null),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                    ? _emptyState()
+                    : RefreshIndicator(
+                        onRefresh: _loadSessions,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, i) {
+                            final s = filtered[i];
+                            final date = DateTime.parse(s['date']);
+                            return _folderCard(s, date);
+                          },
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, String value) {
+    final selected = _filterCurrency == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => setState(() => _filterCurrency = value),
+      selectedColor: const Color(0xFF1565C0).withOpacity(0.2),
     );
   }
 
@@ -970,7 +1188,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
         children: [
           Icon(Icons.folder_off, size: 80, color: Colors.grey.shade400),
           const SizedBox(height: 16),
-          const Text('لا يوجد جلسات محفوظة بعد', style: TextStyle(fontSize: 18, color: Colors.black54)),
+          const Text('لا يوجد جلسات محفوظة', style: TextStyle(fontSize: 18, color: Colors.black54)),
           const SizedBox(height: 8),
           const Text('ابدأ جلسة جديدة وسيتم حفظها هنا تلقائياً', style: TextStyle(fontSize: 14, color: Colors.black38)),
         ],
@@ -978,20 +1196,22 @@ class _SessionsScreenState extends State<SessionsScreen> {
     );
   }
 
-  Widget _folderCard(int idx, Map<String, dynamic> s, String dateStr, String timeStr) {
+  Widget _folderCard(Map<String, dynamic> s, DateTime date) {
+    final dateStr = DateFormat('yyyy-MM-dd').format(date);
+    final timeStr = DateFormat('HH:mm').format(date);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         elevation: 3,
         borderRadius: BorderRadius.circular(18),
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => SessionDetailScreen(session: s)),
-            );
+            ).then((_) => _loadSessions());
           },
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1028,7 +1248,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: () => _showDeleteDialog(idx, s),
+                  onPressed: () => _showDeleteDialog(s),
                 ),
               ],
             ),
@@ -1050,7 +1270,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
     );
   }
 
-  void _showDeleteDialog(int idx, Map<String, dynamic> session) {
+  void _showDeleteDialog(Map<String, dynamic> session) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1069,7 +1289,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () {
               Navigator.pop(ctx);
-              _deleteSession(idx, session);
+              _deleteSession(session);
             },
             child: const Text('حذف', style: TextStyle(color: Colors.white)),
           ),
@@ -1079,15 +1299,28 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة (تقرير + صور) ====================
-class SessionDetailScreen extends StatelessWidget {
+// ==================== تفاصيل الجلسة + PDF + مشاركة ====================
+class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
 
   @override
-  Widget build(BuildContext context) {
-    final folder = session['folder'] as String?;
-    List<File> images = [];
+  State<SessionDetailScreen> createState() => _SessionDetailScreenState();
+}
+
+class _SessionDetailScreenState extends State<SessionDetailScreen> {
+  List<File> images = [];
+  List<ReceiptItem> receipts = [];
+  bool _generating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  void _loadData() {
+    final folder = widget.session['folder'] as String?;
     if (folder != null) {
       final dir = Directory(folder);
       if (dir.existsSync()) {
@@ -1097,181 +1330,105 @@ class SessionDetailScreen extends StatelessWidget {
       }
     }
     images.sort((a, b) => a.path.compareTo(b.path));
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1565C0),
-        title: const Text('تفاصيل الجلسة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        centerTitle: true,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildReportCard(),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                const Icon(Icons.photo_library, color: Color(0xFF1565C0)),
-                const SizedBox(width: 8),
-                Text('الصور (${images.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            images.isEmpty
-                ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('لا يوجد صور')))
-                : GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
-                    itemCount: images.length,
-                    itemBuilder: (context, i) {
-                      return GestureDetector(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => _FullImageScreen(image: images[i], index: i + 1),
-                            ),
-                          );
-                        },
-                        child: Hero(
-                          tag: 'img_${images[i].path}',
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Image.file(images[i], fit: BoxFit.cover),
-                                  Positioned(
-                                    top: 6,
-                                    right: 6,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withOpacity(0.6),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text('#${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ],
-        ),
-      ),
-    );
+    final rList = (widget.session['receipts'] ?? []) as List;
+    receipts = rList.map((e) => ReceiptItem.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Widget _buildReportCard() {
-    final date = DateTime.parse(session['date']);
+  Future<void> _exportAndSharePdf() async {
+    if (_generating) return;
+    setState(() => _generating = true);
+    try {
+      final pdf = await _buildPdf();
+      final dir = await getTemporaryDirectory();
+      final ts = DateFormat('yyyy-MM-dd_HH-mm').format(DateTime.now());
+      final file = File('${dir.path}/تقرير_سيتي_مول_$ts.pdf');
+      await file.writeAsBytes(await pdf.save());
+
+      final filesToShare = <XFile>[XFile(file.path)];
+      for (final img in images) {
+        filesToShare.add(XFile(img.path));
+      }
+      await Share.shareXFiles(
+        filesToShare,
+        text: 'تقرير جلسة سيتي مول - ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(widget.session['date']))}',
+        subject: 'تقرير جلسة سيتي مول',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ في التصدير: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _generating = false);
+    }
+  }
+
+  Future<pw.Document> _buildPdf() async {
+    final doc = pw.Document();
+
+    final fontData = await rootBundle.load('Cairo-Regular.ttf');
+    final arabicFont = pw.Font.ttf(fontData);
+    final theme = pw.ThemeData.withFont(base: arabicFont, bold: arabicFont);
+
+    final sypReceipts = receipts.where((r) => r.currency == 'SYP').toList();
+    final usdReceipts = receipts.where((r) => r.currency == 'USD').toList();
+
+    pw.MemoryImage? logoImg;
+    try {
+      final bytes = await rootBundle.load('logo.png');
+      logoImg = pw.MemoryImage(bytes.buffer.asUint8List());
+    } catch (_) {}
+
+    final Map<String, pw.MemoryImage> imagesCache = {};
+    for (final r in receipts) {
+      if (r.imagePath.isNotEmpty) {
+        final f = File(r.imagePath);
+        if (f.existsSync()) {
+          try {
+            imagesCache[r.imagePath] = pw.MemoryImage(await f.readAsBytes());
+          } catch (_) {}
+        }
+      }
+    }
+
+    final date = DateTime.parse(widget.session['date']);
     final dateStr = DateFormat('yyyy-MM-dd HH:mm').format(date);
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF1565C0).withOpacity(0.25), width: 1.5),
-        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 12, offset: Offset(0, 6))],
-      ),
-      child: Column(
+    final startDate = widget.session['sessionStart'] != null
+        ? DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(widget.session['sessionStart']))
+        : dateStr;
+
+    pw.Widget buildTable(List<ReceiptItem> list, String currencyLabel) {
+      return pw.Table(
+        border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+        columnWidths: const {
+          0: pw.FlexColumnWidth(0.6),
+          1: pw.FlexColumnWidth(1.6),
+          2: pw.FlexColumnWidth(1.2),
+          3: pw.FlexColumnWidth(1.0),
+          4: pw.FlexColumnWidth(0.8),
+        },
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [Color(0xFF1565C0), Color(0xFF42A5F5)]),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-            ),
-            child: Column(
+          pw.TableRow(
+            decoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
+            children: [
+              _cell('#', header: true),
+              _cell('التاريخ والوقت', header: true),
+              _cell('المبلغ', header: true),
+              _cell('العملة', header: true),
+              _cell('الصورة', header: true),
+            ],
+          ),
+          ...List.generate(list.length, (i) {
+            final r = list[i];
+            final timeStr = DateFormat('HH:mm').format(r.dateTime);
+            final dateOnly = DateFormat('yyyy-MM-dd').format(r.dateTime);
+            return pw.TableRow(
               children: [
-                const Icon(Icons.receipt_long, color: Colors.white, size: 36),
-                const SizedBox(height: 6),
-                const Text('تقرير الجلسة', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text(dateStr, style: const TextStyle(color: Colors.white70, fontSize: 14)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                _reportRow('عدد إشعارات السوري', '${session['countSyp']}', const Color(0xFF1565C0)),
-                _reportDivider(),
-                _reportRow('مجموع السوري', '${session['totalSyp']} ل.س', const Color(0xFF1565C0)),
-                _reportDivider(),
-                _reportRow('عدد إشعارات الدولار', '${session['countUsd']}', const Color(0xFFD32F2F)),
-                _reportDivider(),
-                _reportRow('مجموع الدولار', '${session['totalUsd']} \$', const Color(0xFFD32F2F)),
-                _reportDivider(),
-                _reportRow('عدد الصور الكلي', '${session['totalImages']}', const Color(0xFF2E7D32)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _reportRow(String label, String value, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 15, color: Colors.black54)),
-          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
-        ],
-      ),
-    );
-  }
-
-  Widget _reportDivider() => Divider(color: Colors.grey.withOpacity(0.25), height: 1);
-}
-
-// ==================== عرض الصورة بحجم كامل ====================
-class _FullImageScreen extends StatelessWidget {
-  final File image;
-  final int index;
-  const _FullImageScreen({required this.image, required this.index});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text('صورة #$index', style: const TextStyle(color: Colors.white)),
-        centerTitle: true,
-      ),
-      body: Center(
-        child: Hero(
-          tag: 'img_${image.path}',
-          child: InteractiveViewer(
-            minScale: 1,
-            maxScale: 4,
-            child: Image.file(image, fit: BoxFit.contain),
-          ),
-        ),
-      ),
-    );
-  }
-}
+                _cell('${i + 1}'),
+                _cell('$timeStr\n$dateOnly'),
+                _cell(currencyLabel == 'USD' ? '\$${r.amount.toStringAsFixed(2)}' : '${r.amount.toStringAsFixed(0)} ل.س'),
+                _cell(currencyLabel),
+                pw.Padding(
+                  padding: const pw.EdgeInsets.all(2),
+           
