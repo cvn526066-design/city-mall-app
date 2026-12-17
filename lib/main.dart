@@ -74,7 +74,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 3), () {
+    Future.delayed(const Duration(seconds: 2), () {
       if (mounted) {
         Navigator.pushReplacement(
           context,
@@ -180,6 +180,59 @@ class _HomeScreenState extends State<HomeScreen> {
   bool isWorking = false;
   String? currentSessionFolder;
   final Set<String> processedIds = {};
+  bool _restored = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreState();
+  }
+
+  Future<void> _restoreState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedWorking = prefs.getBool('isWorking') ?? false;
+    if (savedWorking) {
+      setState(() {
+        isWorking = true;
+        totalSyp = prefs.getDouble('totalSyp') ?? 0;
+        totalUsd = prefs.getDouble('totalUsd') ?? 0;
+        countSyp = prefs.getInt('countSyp') ?? 0;
+        countUsd = prefs.getInt('countUsd') ?? 0;
+        totalImages = prefs.getInt('totalImages') ?? 0;
+        currentSessionFolder = prefs.getString('currentSessionFolder');
+      });
+      if (!FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.startService(
+          serviceId: 100,
+          notificationTitle: 'سيتي مول - الجلسة شغالة',
+          notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
+        );
+      }
+    }
+    setState(() => _restored = true);
+  }
+
+  Future<void> _saveState() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('isWorking', isWorking);
+    await prefs.setDouble('totalSyp', totalSyp);
+    await prefs.setDouble('totalUsd', totalUsd);
+    await prefs.setInt('countSyp', countSyp);
+    await prefs.setInt('countUsd', countUsd);
+    await prefs.setInt('totalImages', totalImages);
+    await prefs.setString('currentSessionFolder', currentSessionFolder ?? '');
+  }
+
+  Future<void> _clearState() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('isWorking', false);
+    await prefs.remove('totalSyp');
+    await prefs.remove('totalUsd');
+    await prefs.remove('countSyp');
+    await prefs.remove('countUsd');
+    await prefs.remove('totalImages');
+    await prefs.remove('currentSessionFolder');
+  }
 
   Future<void> _requestPermissions() async {
     await Permission.camera.request();
@@ -201,15 +254,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final ts = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
     final sessionDir = Directory('${baseDir.path}/sessions/session_$ts');
     await sessionDir.create(recursive: true);
-    currentSessionFolder = sessionDir.path;
-
-    await FlutterForegroundTask.startService(
-      serviceId: 100,
-      notificationTitle: 'سيتي مول - الجلسة شغالة',
-      notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
-    );
 
     setState(() {
+      currentSessionFolder = sessionDir.path;
       isWorking = true;
       totalSyp = 0;
       totalUsd = 0;
@@ -218,12 +265,21 @@ class _HomeScreenState extends State<HomeScreen> {
       totalImages = 0;
       processedIds.clear();
     });
+    await _saveState();
+
+    await FlutterForegroundTask.startService(
+      serviceId: 100,
+      notificationTitle: 'سيتي مول - الجلسة شغالة',
+      notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
+    );
   }
 
   Future<void> _stopWorking() async {
+    if (!isWorking) return;
     await FlutterForegroundTask.stopService();
     await _saveSessionReport();
     setState(() => isWorking = false);
+    await _clearState();
     if (!mounted) return;
     Navigator.push(
       context,
@@ -350,6 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
           countUsd++;
         }
       });
+      await _saveState();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -379,6 +436,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_restored) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1565C0),
@@ -480,14 +543,24 @@ class CameraScreen extends StatefulWidget {
   State<CameraScreen> createState() => _CameraScreenState();
 }
 
-class _CameraScreenState extends State<CameraScreen> {
+class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver {
   CameraController? _controller;
   bool _isCapturing = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initCamera();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _controller?.dispose();
+    } else if (state == AppLifecycleState.resumed) {
+      _initCamera();
+    }
   }
 
   Future<void> _initCamera() async {
@@ -502,6 +575,7 @@ class _CameraScreenState extends State<CameraScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller?.dispose();
     super.dispose();
   }
