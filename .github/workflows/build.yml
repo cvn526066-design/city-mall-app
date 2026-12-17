@@ -39,6 +39,13 @@ jobs:
           cp temp_project/.gitignore .
           rm -rf temp_project
 
+      - name: Add camera permission to AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i '/<application/i \    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />' "$MANIFEST"
+          echo "--- AndroidManifest after edit ---"
+          head -20 "$MANIFEST"
+
       - name: Get dependencies
         run: flutter pub get
 
