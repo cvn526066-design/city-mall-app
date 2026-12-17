@@ -1,19 +1,33 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:intl/intl.dart';
 
 List<CameraDescription> cameras = [];
+final FlutterLocalNotificationsPlugin localNotif = FlutterLocalNotificationsPlugin();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  FlutterForegroundTask.initCommunicationPort();
+
+  const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const initSettings = InitializationSettings(android: androidSettings);
+  await localNotif.initialize(initSettings);
+
   try {
     cameras = await availableCameras();
-  } catch (e) {
+  } catch (_) {
     cameras = [];
   }
+
   runApp(const CityMallApp());
 }
 
@@ -42,7 +56,6 @@ class CityMallApp extends StatelessWidget {
 // ==================== شاشة الترحيب ====================
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
-
   @override
   State<WelcomeScreen> createState() => _WelcomeScreenState();
 }
@@ -55,7 +68,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       if (mounted) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
+          MaterialPageRoute(builder: (_) => const MainScreen()),
         );
       }
     });
@@ -108,10 +121,42 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 }
 
-// ==================== الشاشة الرئيسية ====================
+// ==================== الشاشة الرئيسية مع التنقل السفلي ====================
+class MainScreen extends StatefulWidget {
+  const MainScreen({super.key});
+  @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  int _currentIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final screens = [
+      const HomeScreen(),
+      const SessionsScreen(),
+    ];
+    return Scaffold(
+      body: screens[_currentIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        onTap: (i) => setState(() => _currentIndex = i),
+        backgroundColor: Colors.white,
+        selectedItemColor: const Color(0xFF1565C0),
+        unselectedItemColor: Colors.grey,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.camera_alt), label: 'المحاسبة'),
+          BottomNavigationBarItem(icon: Icon(Icons.folder), label: 'السجل'),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== شاشة المحاسبة (مع الكاميرا) ====================
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
-
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -121,31 +166,58 @@ class _HomeScreenState extends State<HomeScreen> {
   double totalUsd = 0;
   int countSyp = 0;
   int countUsd = 0;
+  int totalImages = 0;
   bool isWorking = false;
+  String? currentSessionFolder;
   final Set<String> processedIds = {};
 
+  Future<void> _requestPermissions() async {
+    await Permission.camera.request();
+    await Permission.notification.request();
+  }
+
   Future<void> _startWorking() async {
+    await _requestPermissions();
     if (cameras.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لم يتم العثور على كاميرا في الجهاز')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لم يتم العثور على كاميرا')),
+        );
+      }
       return;
     }
+
+    // تجهيز مجلد الجلسة
+    final baseDir = await getApplicationDocumentsDirectory();
+    final ts = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
+    final sessionDir = Directory('${baseDir.path}/sessions/session_$ts');
+    await sessionDir.create(recursive: true);
+    currentSessionFolder = sessionDir.path;
+
+    // تشغيل خدمة الخلفية (إشعار ثابت)
+    final callback = CallbackHandle.fromRawHandle(_foregroundCallback);
+    final serviceHandler = await FlutterForegroundTask.startService(
+      serviceId: 100,
+      notificationTitle: 'سيتي مول - الجلسة شغالة',
+      notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
+      callback: null,
+    );
+
     setState(() {
       isWorking = true;
       totalSyp = 0;
       totalUsd = 0;
       countSyp = 0;
       countUsd = 0;
+      totalImages = 0;
       processedIds.clear();
     });
   }
 
   Future<void> _stopWorking() async {
-    setState(() {
-      isWorking = false;
-    });
-    await _saveSession();
+    await FlutterForegroundTask.stopService();
+    await _saveSessionReport();
+    setState(() => isWorking = false);
     if (!mounted) return;
     Navigator.push(
       context,
@@ -155,35 +227,67 @@ class _HomeScreenState extends State<HomeScreen> {
           totalUsd: totalUsd,
           countSyp: countSyp,
           countUsd: countUsd,
+          totalImages: totalImages,
+          sessionFolder: currentSessionFolder,
         ),
       ),
     );
   }
 
-  Future<void> _saveSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    final sessionsJson = prefs.getStringList('sessions') ?? [];
-    final session = {
+  Future<void> _saveSessionReport() async {
+    if (currentSessionFolder == null) return;
+    final dir = Directory(currentSessionFolder!);
+    if (!await dir.exists()) return;
+
+    final now = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
+    final report = '''
+========================================
+       سيتي مول - تقرير الجلسة
+========================================
+التاريخ: $now
+
+--- الليرة السورية ---
+عدد الإشعارات: $countSyp
+المجموع: $totalSyp ل.س
+
+--- الدولار ---
+عدد الإشعارات: $countUsd
+المجموع: $totalUsd دولار
+
+--- الصور ---
+عدد الصور الكلي: $totalImages
+
+========================================
+''';
+    final file = File('${dir.path}/report.txt');
+    await file.writeAsString(report);
+
+    final meta = {
       'date': DateTime.now().toIso8601String(),
       'totalSyp': totalSyp,
       'totalUsd': totalUsd,
       'countSyp': countSyp,
       'countUsd': countUsd,
+      'totalImages': totalImages,
+      'folder': currentSessionFolder,
     };
-    sessionsJson.add(jsonEncode(session));
-    await prefs.setStringList('sessions', sessionsJson);
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('sessions') ?? [];
+    list.add(jsonEncode(meta));
+    await prefs.setStringList('sessions', list);
   }
 
   void _onReceiptParsed(ParsedReceipt receipt) {
     if (receipt.transactionId.isNotEmpty && processedIds.contains(receipt.transactionId)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('هذا الإشعار تم تصويره مسبقاً')),
+        const SnackBar(content: Text('هذا الإشعار مكرر')),
       );
       return;
     }
     if (receipt.transactionId.isNotEmpty) processedIds.add(receipt.transactionId);
 
     setState(() {
+      totalImages++;
       if (receipt.currency == 'SYP') {
         totalSyp += receipt.amount;
         countSyp++;
@@ -209,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Image.asset('logo.png', height: 36),
+            Image.asset('logo.png', height: 34),
             const SizedBox(width: 10),
             const Text(
               'سيتي مول - المحاسبة',
@@ -233,7 +337,13 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 12),
             Expanded(
               child: isWorking
-                  ? CameraScreen(onParsed: _onReceiptParsed)
+                  ? CameraScreen(
+                      onParsed: _onReceiptParsed,
+                      onImageSaved: (path) {
+                        // الصورة تنحفظ مباشرة بمجلد الجلسة عن طريق CameraScreen
+                      },
+                      sessionFolder: currentSessionFolder,
+                    )
                   : Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -298,7 +408,15 @@ class _HomeScreenState extends State<HomeScreen> {
 // ==================== شاشة الكاميرا ====================
 class CameraScreen extends StatefulWidget {
   final Function(ParsedReceipt) onParsed;
-  const CameraScreen({super.key, required this.onParsed});
+  final Function(String) onImageSaved;
+  final String? sessionFolder;
+
+  const CameraScreen({
+    super.key,
+    required this.onParsed,
+    required this.onImageSaved,
+    required this.sessionFolder,
+  });
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -321,9 +439,7 @@ class _CameraScreenState extends State<CameraScreen> {
     try {
       await _controller!.initialize();
       if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('Camera init error: $e');
-    }
+    } catch (_) {}
   }
 
   @override
@@ -337,9 +453,16 @@ class _CameraScreenState extends State<CameraScreen> {
     setState(() => _isCapturing = true);
     try {
       final XFile file = await _controller!.takePicture();
+      // حفظ الصورة بمجلد الجلسة
+      if (widget.sessionFolder != null) {
+        final ts = DateFormat('HH-mm-ss-SSS').format(DateTime.now());
+        final newPath = '${widget.sessionFolder}/img_$ts.jpg';
+        await File(file.path).copy(newPath);
+        widget.onImageSaved(newPath);
+      }
       await _processImage(file.path);
-    } catch (e) {
-      debugPrint('Capture error: $e');
+    } catch (_) {
+      // ignore
     } finally {
       if (mounted) setState(() => _isCapturing = false);
     }
@@ -357,15 +480,14 @@ class _CameraScreenState extends State<CameraScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لم يتم التعرف على إشعار شام كاش في الصورة'),
+              content: Text('لم يتم التعرف على إشعار شام كاش'),
               backgroundColor: Colors.orange,
             ),
           );
         }
       }
-    } catch (e) {
-      debugPrint('OCR error: $e');
-    } finally {
+    } catch (_) {}
+    finally {
       await textRecognizer.close();
     }
   }
@@ -388,14 +510,12 @@ class _CameraScreenState extends State<CameraScreen> {
           onTap: _capture,
           child: Container(
             height: 64,
+            width: 64,
             decoration: BoxDecoration(
               color: _isCapturing ? Colors.grey : const Color(0xFFD32F2F),
               shape: BoxShape.circle,
             ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: Icon(Icons.camera_alt, color: Colors.white, size: 32),
-            ),
+            child: const Icon(Icons.camera_alt, color: Colors.white, size: 30),
           ),
         ),
         const SizedBox(height: 6),
@@ -414,7 +534,6 @@ class ParsedReceipt {
 }
 
 ParsedReceipt? parseReceipt(String text) {
-  // تحديد العملة والمبلغ
   String currency = '';
   double amount = 0;
 
@@ -431,7 +550,6 @@ ParsedReceipt? parseReceipt(String text) {
     return null;
   }
 
-  // رقم العملية (9 أرقام تقريباً)
   String txId = '';
   final txMatch = RegExp(r'\b(\d{8,10})\b').firstMatch(text);
   if (txMatch != null) txId = txMatch.group(1)!;
@@ -445,6 +563,8 @@ class SummaryScreen extends StatelessWidget {
   final double totalUsd;
   final int countSyp;
   final int countUsd;
+  final int totalImages;
+  final String? sessionFolder;
 
   const SummaryScreen({
     super.key,
@@ -452,6 +572,8 @@ class SummaryScreen extends StatelessWidget {
     required this.totalUsd,
     required this.countSyp,
     required this.countUsd,
+    required this.totalImages,
+    required this.sessionFolder,
   });
 
   @override
@@ -467,19 +589,11 @@ class SummaryScreen extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 10),
-            _summaryCard(
-              'الليرة السورية',
-              'SYP ${totalSyp.toStringAsFixed(0)}',
-              'عدد الإشعارات: $countSyp',
-              const Color(0xFF1565C0),
-            ),
+            _summaryCard('الليرة السورية', 'SYP ${totalSyp.toStringAsFixed(0)}', 'عدد الإشعارات: $countSyp', const Color(0xFF1565C0)),
             const SizedBox(height: 16),
-            _summaryCard(
-              'الدولار',
-              'USD ${totalUsd.toStringAsFixed(2)}',
-              'عدد الإشعارات: $countUsd',
-              const Color(0xFFD32F2F),
-            ),
+            _summaryCard('الدولار', 'USD ${totalUsd.toStringAsFixed(2)}', 'عدد الإشعارات: $countUsd', const Color(0xFFD32F2F)),
+            const SizedBox(height: 16),
+            _summaryCard('الصور الكلية', '$totalImages صورة', 'محفوظة في مجلد الجلسة', Colors.green),
             const Spacer(),
             SizedBox(
               width: double.infinity,
@@ -519,6 +633,184 @@ class SummaryScreen extends StatelessWidget {
           const SizedBox(height: 8),
           Text(count, style: const TextStyle(fontSize: 16, color: Colors.black54)),
         ],
+      ),
+    );
+  }
+}
+
+// ==================== شاشة السجل (الجلسات المحفوظة) ====================
+class SessionsScreen extends StatefulWidget {
+  const SessionsScreen({super.key});
+  @override
+  State<SessionsScreen> createState() => _SessionsScreenState();
+}
+
+class _SessionsScreenState extends State<SessionsScreen> {
+  List<Map<String, dynamic>> sessions = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSessions();
+  }
+
+  Future<void> _loadSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('sessions') ?? [];
+    setState(() {
+      sessions = list.map((e) => jsonDecode(e) as Map<String, dynamic>).toList();
+      sessions = sessions.reversed.toList();
+    });
+  }
+
+  Future<void> _deleteSession(int idx, Map<String, dynamic> session) async {
+    final folder = session['folder'] as String?;
+    if (folder != null) {
+      final dir = Directory(folder);
+      if (await dir.exists()) await dir.delete(recursive: true);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('sessions') ?? [];
+    final originalIdx = list.length - 1 - idx;
+    list.removeAt(originalIdx);
+    await prefs.setStringList('sessions', list);
+    _loadSessions();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1565C0),
+        title: const Text('السجل', style: TextStyle(color: Colors.white)),
+        centerTitle: true,
+      ),
+      body: sessions.isEmpty
+          ? const Center(child: Text('لا يوجد جلسات محفوظة', style: TextStyle(fontSize: 18, color: Colors.black54)))
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: sessions.length,
+              itemBuilder: (context, i) {
+                final s = sessions[i];
+                final date = DateTime.parse(s['date']);
+                final dateStr = DateFormat('yyyy-MM-dd HH:mm').format(date);
+                return Card(
+                  margin: const EdgeInsets.symmetric(vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(12),
+                    title: Text('جلسة: $dateStr', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      'سوري: ${s['totalSyp']} (${s['countSyp']} إشعار)\nدولار: ${s['totalUsd']} (${s['countUsd']} إشعار)\nصور: ${s['totalImages']}',
+                    ),
+                    isThreeLine: true,
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => _showDeleteDialog(i, s),
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SessionDetailScreen(session: s),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  void _showDeleteDialog(int idx, Map<String, dynamic> session) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف الجلسة'),
+        content: const Text('هل تريد حذف الجلسة وجميع صورها؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _deleteSession(idx, session);
+            },
+            child: const Text('حذف', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== تفاصيل الجلسة (الصور + التقرير) ====================
+class SessionDetailScreen extends StatelessWidget {
+  final Map<String, dynamic> session;
+  const SessionDetailScreen({super.key, required this.session});
+
+  @override
+  Widget build(BuildContext context) {
+    final folder = session['folder'] as String?;
+    List<File> images = [];
+    String report = '';
+    if (folder != null) {
+      final dir = Directory(folder);
+      if (dir.existsSync()) {
+        for (final f in dir.listSync()) {
+          if (f is File && f.path.endsWith('.jpg')) images.add(f);
+          if (f is File && f.path.endsWith('.txt')) report = f.readAsStringSync();
+        }
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1565C0),
+        title: const Text('تفاصيل الجلسة', style: TextStyle(color: Colors.white)),
+        centerTitle: true,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (report.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.blue.withOpacity(0.3)),
+                ),
+                child: Text(
+                  report,
+                  style: const TextStyle(fontSize: 14, height: 1.6),
+                  textDirection: TextDirection.rtl,
+                ),
+              ),
+            const SizedBox(height: 16),
+            Text('الصور (${images.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                crossAxisSpacing: 8,
+                mainAxisSpacing: 8,
+              ),
+              itemCount: images.length,
+              itemBuilder: (context, i) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.file(images[i], fit: BoxFit.cover),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
