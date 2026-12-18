@@ -65,9 +65,11 @@ jobs:
           sudo apt-get install -y imagemagick
           ICON_DIR="android/app/src/main/res"
           if [ -f "logo.png" ]; then
-            for size in 48 72 96 144 192; do
-              mkdir -p "$ICON_DIR/mipmap-${size}dp"
-              convert logo.png -resize ${size}x${size} "$ICON_DIR/mipmap-${size}dp/ic_launcher.png" || true
+            declare -A sizes=( [mdpi]=48 [hdpi]=72 [xhdpi]=96 [xxhdpi]=144 [xxxhdpi]=192 )
+            for dpi in "${!sizes[@]}"; do
+              size=${sizes[$dpi]}
+              mkdir -p "$ICON_DIR/mipmap-$dpi"
+              convert logo.png -resize ${size}x${size} "$ICON_DIR/mipmap-$dpi/ic_launcher.png" || true
             done
             echo "Icons generated."
           else
