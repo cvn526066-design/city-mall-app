@@ -55,9 +55,24 @@ jobs:
               <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService"\n\
                   android:foregroundServiceType="dataSync"\n\
                   android:exported="false" />' "$MANIFEST"
-          sed -i 's/android:label="city_mall_app"/android:label="سيتي مول"/' "$MANIFEST"
+          sed -i 's/android:label="city_mall_app"/android:label="ShamCash CityMall"/' "$MANIFEST"
           echo "--- AndroidManifest after edit ---"
           cat "$MANIFEST"
+
+      - name: Set app icon from logo.png
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y imagemagick
+          ICON_DIR="android/app/src/main/res"
+          if [ -f "logo.png" ]; then
+            for size in 48 72 96 144 192; do
+              mkdir -p "$ICON_DIR/mipmap-${size}dp"
+              convert logo.png -resize ${size}x${size} "$ICON_DIR/mipmap-${size}dp/ic_launcher.png" || true
+            done
+            echo "Icons generated."
+          else
+            echo "logo.png not found, skipping icon generation."
+          fi
 
       - name: Sign APK with debug key
         run: |
