@@ -146,7 +146,7 @@ class CityMallApp extends StatelessWidget {
   }
 }
 
-// ==================== شاشة القفل (PIN + بصمة) ====================
+// ==================== شاشة القفل (PIN + بصمة تلقائية) ====================
 class PinLockScreen extends StatefulWidget {
   const PinLockScreen({super.key});
   @override
@@ -159,6 +159,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   bool _showSetup = false;
   String _setupPin = '';
   String _setupConfirm = '';
+  bool _biometricTried = false;
 
   @override
   void initState() {
@@ -173,6 +174,10 @@ class _PinLockScreenState extends State<PinLockScreen> {
       _savedPin = pin;
       _showSetup = pin.isEmpty;
     });
+    if (pin.isNotEmpty && !_biometricTried) {
+      _biometricTried = true;
+      Future.delayed(const Duration(milliseconds: 400), _tryBiometric);
+    }
   }
 
   Future<void> _savePin() async {
@@ -262,7 +267,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _showSetup ? 'أدخل رمز PIN جديد (4 أرقام)' : 'أدخل رمز PIN';
+    final title = _showSetup ? 'أدخل رمز PIN جديد (4 أرقام)' : 'أدخل رمز PIN أو استخدم البصمة';
     final filled = _showSetup ? (_setupPin.length + _setupConfirm.length) : _pin.length;
     return Scaffold(
       body: Container(
@@ -509,12 +514,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _restoreState();
-  }
-
-  Future<void> _playSound(bool isSyp) async {
-    try {
-      SystemSound.play(isSyp ? SystemSoundType.click : SystemSoundType.alert);
-    } catch (_) {}
   }
 
   Future<void> _restoreState() async {
@@ -813,8 +812,6 @@ class _HomeScreenState extends State<HomeScreen> {
           savedPath = imagePath;
         }
       }
-
-      await _playSound(selectedCurrency == 'SYP');
 
       setState(() {
         totalImages++;
@@ -1126,7 +1123,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== الكاميرا مع الفلاش ====================
+// ==================== الكاميرا مع الفلاش (سريعة ودقيقة) ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -1161,13 +1158,20 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     final camera = cameras.first;
     _controller = CameraController(
       camera,
-      ResolutionPreset.veryHigh,
+      ResolutionPreset.max,
       enableAudio: false,
       imageFormatGroup: ImageFormatGroup.jpeg,
     );
     try {
       await _controller!.initialize();
-      await _controller!.setFocusMode(FocusMode.auto);
+      try {
+        await _controller!.setFocusMode(FocusMode.continuousPicture);
+      } catch (_) {
+        await _controller!.setFocusMode(FocusMode.auto);
+      }
+      try {
+        await _controller!.setExposureMode(ExposureMode.auto);
+      } catch (_) {}
       if (_flashOn) {
         await _controller!.setFlashMode(FlashMode.torch);
       }
@@ -1218,7 +1222,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لم يتم التعرف على إشعار شام كاش في الصورة'),
+              content: Text('لم يتم التعرف على إشعار شام كاش في الصورة، قرّب الكاميرا وحاول مرة تانية'),
               backgroundColor: Colors.orange,
             ),
           );
@@ -1760,7 +1764,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة + PDF + مشاركة ====================
+// ==================== تفاصيل الجلسة + PDF (ملف واحد يشمل الصور) ====================
 class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -1805,12 +1809,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       final file = File('${dir.path}/تقرير_سيتي_مول_$ts.pdf');
       await file.writeAsBytes(await pdf.save());
 
-      final filesToShare = <XFile>[XFile(file.path)];
-      for (final img in images) {
-        filesToShare.add(XFile(img.path));
-      }
+      // نرسل ملف PDF واحد فقط (يشمل التقرير + الصور)
       await Share.shareXFiles(
-        filesToShare,
+        [XFile(file.path)],
         text: 'تقرير جلسة سيتي مول - ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(widget.session['date']))}',
         subject: 'تقرير جلسة سيتي مول',
       );
