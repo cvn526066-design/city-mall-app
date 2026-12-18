@@ -607,7 +607,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Expanded(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
@@ -618,10 +618,29 @@ class _HomeScreenState extends State<HomeScreen> {
                       boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
                     ),
                     child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(dayName, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.calendar_month, color: Colors.white70, size: 14),
+                            const SizedBox(width: 4),
+                            FittedBox(
+                              child: Text(
+                                dayName,
+                                style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 2),
-                        Text(dateStr, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            dateStr,
+                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -878,26 +897,44 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (_controller == null || !_controller!.value.isInitialized) {
       return const Center(child: CircularProgressIndicator());
     }
+    final previewSize = _controller!.value.previewSize;
     return Column(
       children: [
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: CameraPreview(_controller!),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 6))],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox.expand(
+                child: FittedBox(
+                  fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: previewSize != null ? previewSize.height : 1080,
+                    height: previewSize != null ? previewSize.width : 1920,
+                    child: CameraPreview(_controller!),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         GestureDetector(
           onTap: _capture,
           child: Container(
-            height: 66,
-            width: 66,
+            height: 74,
+            width: 74,
             decoration: BoxDecoration(
               color: _isCapturing ? Colors.grey : const Color(0xFFD32F2F),
               shape: BoxShape.circle,
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4))],
+              border: Border.all(color: Colors.white, width: 4),
+              boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 6))],
             ),
-            child: const Icon(Icons.camera_alt, color: Colors.white, size: 30),
+            child: const Icon(Icons.camera_alt, color: Colors.white, size: 34),
           ),
         ),
         const SizedBox(height: 6),
