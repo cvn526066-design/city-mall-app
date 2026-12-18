@@ -14,8 +14,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:hijri/hijri_calendar.dart';
+import 'package:audioplayers/audioplayers.dart';
 
 List<CameraDescription> cameras = [];
 
@@ -69,7 +69,7 @@ class ReceiptItem {
 }
 
 final ValueNotifier<bool> isDarkMode = ValueNotifier(false);
-final LocalAuthentication localAuth = LocalAuthentication();
+final AudioPlayer _soundPlayer = AudioPlayer();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -139,227 +139,9 @@ class CityMallApp extends StatelessWidget {
             ),
             fontFamily: 'Cairo',
           ),
-          home: const PinLockScreen(),
+          home: const WelcomeScreen(),
         );
       },
-    );
-  }
-}
-
-// ==================== شاشة القفل (بصمة تلقائية + PIN) ====================
-class PinLockScreen extends StatefulWidget {
-  const PinLockScreen({super.key});
-  @override
-  State<PinLockScreen> createState() => _PinLockScreenState();
-}
-
-class _PinLockScreenState extends State<PinLockScreen> {
-  String _pin = '';
-  String _savedPin = '';
-  bool _showSetup = false;
-  String _setupPin = '';
-  String _setupConfirm = '';
-  bool _biometricAttempted = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPin();
-  }
-
-  Future<void> _loadPin() async {
-    final prefs = await SharedPreferences.getInstance();
-    final pin = prefs.getString('appPin') ?? '';
-    setState(() {
-      _savedPin = pin;
-      _showSetup = pin.isEmpty;
-    });
-    if (pin.isNotEmpty && !_biometricAttempted) {
-      _biometricAttempted = true;
-      Future.delayed(const Duration(milliseconds: 300), _tryBiometric);
-    }
-  }
-
-  Future<void> _savePin() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('appPin', _setupPin);
-    setState(() {
-      _savedPin = _setupPin;
-      _showSetup = false;
-    });
-    _openApp();
-  }
-
-  void _openApp() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-    );
-  }
-
-  Future<void> _tryBiometric() async {
-    try {
-      final canAuth = await localAuth.canCheckBiometrics;
-      final isSupported = await localAuth.isDeviceSupported();
-      if (canAuth && isSupported) {
-        final authenticated = await localAuth.authenticate(
-          localizedReason: 'ضع إصبعك لفتح التطبيق',
-          options: const AuthenticationOptions(
-            biometricOnly: true,
-            stickyAuth: true,
-            useErrorDialogs: false,
-            sensitiveTransaction: false,
-          ),
-        );
-        if (authenticated && mounted) _openApp();
-      }
-    } catch (_) {}
-  }
-
-  void _onDigit(String d) {
-    setState(() {
-      if (_showSetup) {
-        if (_setupPin.length < 4) {
-          _setupPin += d;
-        } else if (_setupConfirm.length < 4) {
-          _setupConfirm += d;
-        }
-      } else {
-        if (_pin.length < 4) _pin += d;
-        if (_pin.length == 4) {
-          if (_pin == _savedPin) {
-            _openApp();
-          } else {
-            setState(() => _pin = '');
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('رمز خاطئ!'), backgroundColor: Colors.red),
-            );
-          }
-        }
-      }
-    });
-    if (_showSetup && _setupPin.length == 4 && _setupConfirm.length == 4) {
-      if (_setupPin == _setupConfirm) {
-        _savePin();
-      } else {
-        setState(() {
-          _setupPin = '';
-          _setupConfirm = '';
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('الرمزين غير متطابقين!'), backgroundColor: Colors.red),
-        );
-      }
-    }
-  }
-
-  Widget _digit(String d) {
-    return GestureDetector(
-      onTap: () => _onDigit(d),
-      child: Container(
-        width: 70,
-        height: 70,
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          shape: BoxShape.circle,
-          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 3))],
-        ),
-        alignment: Alignment.center,
-        child: Text(d, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final title = _showSetup ? 'أدخل رمز PIN جديد (4 أرقام)' : 'ضع إصبعك أو أدخل الرمز';
-    final filled = _showSetup ? (_setupPin.length + _setupConfirm.length) : _pin.length;
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0D47A1), Color(0xFF1E88E5)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-                child: Image.asset('logo.png', height: 100),
-              ),
-              const SizedBox(height: 24),
-              Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(4, (i) {
-                  return Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 8),
-                    width: 18,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: i < filled ? Colors.white : Colors.white30,
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 32),
-              if (!_showSetup)
-                GestureDetector(
-                  onTap: _tryBiometric,
-                  child: const Icon(Icons.fingerprint, color: Colors.white, size: 56),
-                ),
-              const SizedBox(height: 16),
-              for (var row in [
-                ['1', '2', '3'],
-                ['4', '5', '6'],
-                ['7', '8', '9'],
-                ['', '0', '⌫'],
-              ])
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: row.map((d) {
-                      if (d.isEmpty) return const SizedBox(width: 70, height: 70);
-                      if (d == '⌫') {
-                        return GestureDetector(
-                          onTap: () => setState(() {
-                            if (_showSetup) {
-                              if (_setupConfirm.isNotEmpty) {
-                                _setupConfirm = _setupConfirm.substring(0, _setupConfirm.length - 1);
-                              } else if (_setupPin.isNotEmpty) {
-                                _setupPin = _setupPin.substring(0, _setupPin.length - 1);
-                              }
-                            } else if (_pin.isNotEmpty) {
-                              _pin = _pin.substring(0, _pin.length - 1);
-                            }
-                          }),
-                          child: Container(
-                            width: 70,
-                            height: 70,
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.backspace_outlined, color: Colors.white, size: 30),
-                          ),
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: _digit(d),
-                      );
-                    }).toList(),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -522,7 +304,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _playSound(bool isSyp) async {
     try {
-      SystemSound.play(isSyp ? SystemSoundType.click : SystemSoundType.alert);
+      await _soundPlayer.stop();
+      await _soundPlayer.play(AssetSource(isSyp ? 'sounds/syp.mp3' : 'sounds/usd.mp3'));
     } catch (_) {}
   }
 
@@ -1135,7 +918,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== الكاميرا (تصوير فوري + فلاش) ====================
+// ==================== الكاميرا ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -1212,7 +995,6 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         await _controller!.setFocusMode(FocusMode.auto);
       } catch (_) {}
       final XFile file = await _controller!.takePicture();
-      // معالجة بالخلفية بدون ما نوقف الكاميرا
       _processImage(file.path);
     } catch (_) {}
     finally {
@@ -1775,7 +1557,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة + PDF (صور قابلة للضغط + بدون صور بالجدول) ====================
+// ==================== تفاصيل الجلسة + PDF (صور قابلة للضغط + صفحات كاملة) ====================
 class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -2025,86 +1807,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             buildTable(usdReceipts, 'USD'),
             pw.SizedBox(height: 16),
           ],
-          if (images.isNotEmpty) ...[
-            pw.NewPage(),
-            pw.Text('صور الإشعارات المرفقة',
-                style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 14),
-            pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text('صور السوري (${sypReceipts.length})',
-                          style: pw.TextStyle(
-                              fontSize: 14,
-                              fontWeight: pw.FontWeight.bold,
-                              color: PdfColors.green900)),
-                      pw.SizedBox(height: 8),
-                      pw.Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: sypReceipts.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final r = entry.value;
-                          final img = imagesCache[r.imagePath];
-                          if (img == null) return pw.SizedBox();
-                          return pw.UrlLink(
-                            destination: 'https://citymall.local/img/syp_$idx',
-                            child: pw.Container(
-                              width: 160,
-                              height: 160,
-                              decoration: pw.BoxDecoration(
-                                border: pw.Border.all(color: PdfColors.grey400),
-                              ),
-                              child: pw.Image(img, fit: pw.BoxFit.cover),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                ),
-                pw.SizedBox(width: 12),
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text('صور الدولار (${usdReceipts.length})',
-                          style: pw.TextStyle(
-                              fontSize: 14,
-                              fontWeight: pw.FontWeight.bold,
-                              color: PdfColors.blue900)),
-                      pw.SizedBox(height: 8),
-                      pw.Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: usdReceipts.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final r = entry.value;
-                          final img = imagesCache[r.imagePath];
-                          if (img == null) return pw.SizedBox();
-                          return pw.UrlLink(
-                            destination: 'https://citymall.local/img/usd_$idx',
-                            child: pw.Container(
-                              width: 160,
-                              height: 160,
-                              decoration: pw.BoxDecoration(
-                                border: pw.Border.all(color: PdfColors.grey400),
-                              ),
-                              child: pw.Image(img, fit: pw.BoxFit.cover),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
           pw.SizedBox(height: 20),
           pw.Center(
             child: pw.Text('سيتي مول - تقرير آلي',
@@ -2113,6 +1815,139 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         ],
       ),
     );
+
+    // صفحة الصور: صور قابلة للضغط -> صفحات كاملة
+    if (images.isNotEmpty) {
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(20),
+          theme: theme,
+          textDirection: pw.TextDirection.rtl,
+          build: (ctx) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text('صور الإشعارات المرفقة',
+                  style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 14),
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('صور السوري (${sypReceipts.length})',
+                            style: pw.TextStyle(
+                                fontSize: 14,
+                                fontWeight: pw.FontWeight.bold,
+                                color: PdfColors.green900)),
+                        pw.SizedBox(height: 8),
+                        pw.Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: sypReceipts.asMap().entries.map((entry) {
+                            final idx = entry.key;
+                            final r = entry.value;
+                            final img = imagesCache[r.imagePath];
+                            if (img == null) return pw.SizedBox();
+                            final pageIndex = 1 + idx;
+                            return pw.Annotation(
+                              name: 'syp_$idx',
+                              child: pw.UrlLink(
+                                destination: '#page=$pageIndex',
+                                child: pw.Container(
+                                  width: 140,
+                                  height: 140,
+                                  decoration: pw.BoxDecoration(
+                                    border: pw.Border.all(color: PdfColors.grey400),
+                                  ),
+                                  child: pw.Image(img, fit: pw.BoxFit.cover),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  pw.SizedBox(width: 12),
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('صور الدولار (${usdReceipts.length})',
+                            style: pw.TextStyle(
+                                fontSize: 14,
+                                fontWeight: pw.FontWeight.bold,
+                                color: PdfColors.blue900)),
+                        pw.SizedBox(height: 8),
+                        pw.Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: usdReceipts.asMap().entries.map((entry) {
+                            final idx = entry.key;
+                            final r = entry.value;
+                            final img = imagesCache[r.imagePath];
+                            if (img == null) return pw.SizedBox();
+                            final pageIndex = 1 + sypReceipts.length + idx;
+                            return pw.Annotation(
+                              name: 'usd_$idx',
+                              child: pw.UrlLink(
+                                destination: '#page=$pageIndex',
+                                child: pw.Container(
+                                  width: 140,
+                                  height: 140,
+                                  decoration: pw.BoxDecoration(
+                                    border: pw.Border.all(color: PdfColors.grey400),
+                                  ),
+                                  child: pw.Image(img, fit: pw.BoxFit.cover),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+
+      // صفحات كاملة لكل صورة
+      for (final r in sypReceipts) {
+        final img = imagesCache[r.imagePath];
+        if (img == null) continue;
+        doc.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            margin: const pw.EdgeInsets.all(10),
+            theme: theme,
+            build: (ctx) => pw.Center(
+              child: pw.Image(img, fit: pw.BoxFit.contain),
+            ),
+          ),
+        );
+      }
+      for (final r in usdReceipts) {
+        final img = imagesCache[r.imagePath];
+        if (img == null) continue;
+        doc.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            margin: const pw.EdgeInsets.all(10),
+            theme: theme,
+            build: (ctx) => pw.Center(
+              child: pw.Image(img, fit: pw.BoxFit.contain),
+            ),
+          ),
+        );
+      }
+    }
+
     return doc;
   }
 
