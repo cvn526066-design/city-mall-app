@@ -520,6 +520,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _restoreState();
   }
 
+  Future<void> _playSound(bool isSyp) async {
+    try {
+      SystemSound.play(isSyp ? SystemSoundType.click : SystemSoundType.alert);
+    } catch (_) {}
+  }
+
   Future<void> _restoreState() async {
     final prefs = await SharedPreferences.getInstance();
     final savedWorking = prefs.getBool('isWorking') ?? false;
@@ -816,6 +822,8 @@ class _HomeScreenState extends State<HomeScreen> {
           savedPath = imagePath;
         }
       }
+
+      await _playSound(selectedCurrency == 'SYP');
 
       setState(() {
         totalImages++;
@@ -1127,7 +1135,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== الكاميرا (مع الفلاش + جودة عالية + مؤشر تحميل) ====================
+// ==================== الكاميرا (تصوير فوري + فلاش) ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -1138,8 +1146,8 @@ class CameraScreen extends StatefulWidget {
 
 class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver {
   CameraController? _controller;
-  bool _isCapturing = false;
   bool _flashOn = false;
+  bool _isCapturing = false;
 
   @override
   void initState() {
@@ -1204,7 +1212,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         await _controller!.setFocusMode(FocusMode.auto);
       } catch (_) {}
       final XFile file = await _controller!.takePicture();
-      await _processImage(file.path);
+      // معالجة بالخلفية بدون ما نوقف الكاميرا
+      _processImage(file.path);
     } catch (_) {}
     finally {
       if (mounted) setState(() => _isCapturing = false);
@@ -1224,7 +1233,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لم يتم التعرف على إشعار شام كاش في الصورة، قرّب الكاميرا وحاول مرة تانية'),
+              content: Text('لم يتم التعرف على إشعار شام كاش، قرّب الكاميرا وحاول مرة تانية'),
               backgroundColor: Colors.orange,
             ),
           );
@@ -1285,23 +1294,6 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                       ),
                     ),
                   ),
-                  if (_isCapturing)
-                    Container(
-                      color: Colors.black54,
-                      child: const Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            CircularProgressIndicator(color: Colors.white),
-                            SizedBox(height: 12),
-                            Text(
-                              'جاري قراءة الإشعار...',
-                              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -1309,29 +1301,21 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         ),
         const SizedBox(height: 12),
         GestureDetector(
-          onTap: _isCapturing ? null : _capture,
+          onTap: _capture,
           child: Container(
             height: 74,
             width: 74,
             decoration: BoxDecoration(
-              color: _isCapturing ? Colors.grey : const Color(0xFFD32F2F),
+              color: const Color(0xFFD32F2F),
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 4),
               boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 6))],
             ),
-            child: _isCapturing
-                ? const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-                  )
-                : const Icon(Icons.camera_alt, color: Colors.white, size: 34),
+            child: const Icon(Icons.camera_alt, color: Colors.white, size: 34),
           ),
         ),
         const SizedBox(height: 6),
-        Text(
-          _isCapturing ? 'جاري المعالجة...' : 'صوّر الإشعار',
-          style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600),
-        ),
+        const Text('صوّر الإشعار', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
       ],
     );
   }
@@ -1791,7 +1775,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة + PDF (بدون صور بالجدول + صور تحت الجدولين) ====================
+// ==================== تفاصيل الجلسة + PDF (صور قابلة للضغط + بدون صور بالجدول) ====================
 class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -2062,16 +2046,21 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                       pw.Wrap(
                         spacing: 6,
                         runSpacing: 6,
-                        children: sypReceipts.map((r) {
+                        children: sypReceipts.asMap().entries.map((entry) {
+                          final idx = entry.key;
+                          final r = entry.value;
                           final img = imagesCache[r.imagePath];
                           if (img == null) return pw.SizedBox();
-                          return pw.Container(
-                            width: 120,
-                            height: 120,
-                            decoration: pw.BoxDecoration(
-                              border: pw.Border.all(color: PdfColors.grey400),
+                          return pw.UrlLink(
+                            destination: 'https://citymall.local/img/syp_$idx',
+                            child: pw.Container(
+                              width: 160,
+                              height: 160,
+                              decoration: pw.BoxDecoration(
+                                border: pw.Border.all(color: PdfColors.grey400),
+                              ),
+                              child: pw.Image(img, fit: pw.BoxFit.cover),
                             ),
-                            child: pw.Image(img, fit: pw.BoxFit.cover),
                           );
                         }).toList(),
                       ),
@@ -2092,16 +2081,21 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                       pw.Wrap(
                         spacing: 6,
                         runSpacing: 6,
-                        children: usdReceipts.map((r) {
+                        children: usdReceipts.asMap().entries.map((entry) {
+                          final idx = entry.key;
+                          final r = entry.value;
                           final img = imagesCache[r.imagePath];
                           if (img == null) return pw.SizedBox();
-                          return pw.Container(
-                            width: 120,
-                            height: 120,
-                            decoration: pw.BoxDecoration(
-                              border: pw.Border.all(color: PdfColors.grey400),
+                          return pw.UrlLink(
+                            destination: 'https://citymall.local/img/usd_$idx',
+                            child: pw.Container(
+                              width: 160,
+                              height: 160,
+                              decoration: pw.BoxDecoration(
+                                border: pw.Border.all(color: PdfColors.grey400),
+                              ),
+                              child: pw.Image(img, fit: pw.BoxFit.cover),
                             ),
-                            child: pw.Image(img, fit: pw.BoxFit.cover),
                           );
                         }).toList(),
                       ),
