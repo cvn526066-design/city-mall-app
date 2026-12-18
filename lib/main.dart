@@ -14,6 +14,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:hijri/hijri_calendar.dart';
 
 List<CameraDescription> cameras = [];
 
@@ -36,6 +38,7 @@ class ReceiptItem {
   final String transactionId;
   final DateTime dateTime;
   final String imagePath;
+  final String note;
 
   ReceiptItem({
     required this.currency,
@@ -43,6 +46,7 @@ class ReceiptItem {
     required this.transactionId,
     required this.dateTime,
     required this.imagePath,
+    this.note = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -51,6 +55,7 @@ class ReceiptItem {
         'transactionId': transactionId,
         'dateTime': dateTime.toIso8601String(),
         'imagePath': imagePath,
+        'note': note,
       };
 
   factory ReceiptItem.fromJson(Map<String, dynamic> j) => ReceiptItem(
@@ -59,16 +64,19 @@ class ReceiptItem {
         transactionId: j['transactionId'] ?? '',
         dateTime: DateTime.parse(j['dateTime']),
         imagePath: j['imagePath'] ?? '',
+        note: j['note'] ?? '',
       );
 }
 
 final ValueNotifier<bool> isDarkMode = ValueNotifier(false);
+final LocalAuthentication localAuth = LocalAuthentication();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final prefs = await SharedPreferences.getInstance();
   isDarkMode.value = prefs.getBool('darkMode') ?? false;
+  HijriCalendar.setLocal('ar');
 
   FlutterForegroundTask.init(
     androidNotificationOptions: AndroidNotificationOptions(
@@ -131,9 +139,218 @@ class CityMallApp extends StatelessWidget {
             ),
             fontFamily: 'Cairo',
           ),
-          home: const WelcomeScreen(),
+          home: const PinLockScreen(),
         );
       },
+    );
+  }
+}
+
+// ==================== شاشة القفل (PIN + بصمة) ====================
+class PinLockScreen extends StatefulWidget {
+  const PinLockScreen({super.key});
+  @override
+  State<PinLockScreen> createState() => _PinLockScreenState();
+}
+
+class _PinLockScreenState extends State<PinLockScreen> {
+  String _pin = '';
+  String _savedPin = '';
+  bool _showSetup = false;
+  String _setupPin = '';
+  String _setupConfirm = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPin();
+  }
+
+  Future<void> _loadPin() async {
+    final prefs = await SharedPreferences.getInstance();
+    final pin = prefs.getString('appPin') ?? '';
+    setState(() {
+      _savedPin = pin;
+      _showSetup = pin.isEmpty;
+    });
+  }
+
+  Future<void> _savePin() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('appPin', _setupPin);
+    setState(() {
+      _savedPin = _setupPin;
+      _showSetup = false;
+    });
+    _openApp();
+  }
+
+  void _openApp() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+    );
+  }
+
+  Future<void> _tryBiometric() async {
+    try {
+      final canAuth = await localAuth.canCheckBiometrics;
+      final isSupported = await localAuth.isDeviceSupported();
+      if (canAuth && isSupported) {
+        final authenticated = await localAuth.authenticate(
+          localizedReason: 'افتح التطبيق بالبصمة',
+          options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+        );
+        if (authenticated) _openApp();
+      }
+    } catch (_) {}
+  }
+
+  void _onDigit(String d) {
+    setState(() {
+      if (_showSetup) {
+        if (_setupPin.length < 4) {
+          _setupPin += d;
+        } else if (_setupConfirm.length < 4) {
+          _setupConfirm += d;
+        }
+      } else {
+        if (_pin.length < 4) _pin += d;
+        if (_pin.length == 4) {
+          if (_pin == _savedPin) {
+            _openApp();
+          } else {
+            setState(() => _pin = '');
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('رمز خاطئ!'), backgroundColor: Colors.red),
+            );
+          }
+        }
+      }
+    });
+    if (_showSetup && _setupPin.length == 4 && _setupConfirm.length == 4) {
+      if (_setupPin == _setupConfirm) {
+        _savePin();
+      } else {
+        setState(() {
+          _setupPin = '';
+          _setupConfirm = '';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('الرمزين غير متطابقين!'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Widget _digit(String d) {
+    return GestureDetector(
+      onTap: () => _onDigit(d),
+      child: Container(
+        width: 70,
+        height: 70,
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          shape: BoxShape.circle,
+          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 3))],
+        ),
+        alignment: Alignment.center,
+        child: Text(d, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = _showSetup ? 'أدخل رمز PIN جديد (4 أرقام)' : 'أدخل رمز PIN';
+    final filled = _showSetup ? (_setupPin.length + _setupConfirm.length) : _pin.length;
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF0D47A1), Color(0xFF1E88E5)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+                child: Image.asset('logo.png', height: 100),
+              ),
+              const SizedBox(height: 24),
+              Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(4, (i) {
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i < filled ? Colors.white : Colors.white30,
+                    ),
+                  );
+                }),
+              ),
+              const SizedBox(height: 32),
+              if (!_showSetup)
+                TextButton.icon(
+                  onPressed: _tryBiometric,
+                  icon: const Icon(Icons.fingerprint, color: Colors.white, size: 32),
+                  label: const Text('استخدم البصمة', style: TextStyle(color: Colors.white)),
+                ),
+              const SizedBox(height: 16),
+              for (var row in [
+                ['1', '2', '3'],
+                ['4', '5', '6'],
+                ['7', '8', '9'],
+                ['', '0', '⌫'],
+              ])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: row.map((d) {
+                      if (d.isEmpty) return const SizedBox(width: 70, height: 70);
+                      if (d == '⌫') {
+                        return GestureDetector(
+                          onTap: () => setState(() {
+                            if (_showSetup) {
+                              if (_setupConfirm.isNotEmpty) {
+                                _setupConfirm = _setupConfirm.substring(0, _setupConfirm.length - 1);
+                              } else if (_setupPin.isNotEmpty) {
+                                _setupPin = _setupPin.substring(0, _setupPin.length - 1);
+                              }
+                            } else if (_pin.isNotEmpty) {
+                              _pin = _pin.substring(0, _pin.length - 1);
+                            }
+                          }),
+                          child: Container(
+                            width: 70,
+                            height: 70,
+                            alignment: Alignment.center,
+                            child: const Icon(Icons.backspace_outlined, color: Colors.white, size: 30),
+                          ),
+                        );
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: _digit(d),
+                      );
+                    }).toList(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -145,11 +362,18 @@ class WelcomeScreen extends StatefulWidget {
   State<WelcomeScreen> createState() => _WelcomeScreenState();
 }
 
-class _WelcomeScreenState extends State<WelcomeScreen> {
+class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double> _scale;
+  late Animation<double> _fade;
+
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 2), () {
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..forward();
+    _scale = Tween<double>(begin: 0.5, end: 1.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack));
+    _fade = Tween<double>(begin: 0.0, end: 1.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeIn));
+    Future.delayed(const Duration(seconds: 3), () {
       if (mounted) {
         Navigator.pushReplacement(
           context,
@@ -157,6 +381,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         );
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -174,28 +404,35 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(30),
-                boxShadow: const [
-                  BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 8)),
-                ],
+            ScaleTransition(
+              scale: _scale,
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(30),
+                  boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 8))],
+                ),
+                child: Image.asset('logo.png', width: 180, height: 180),
               ),
-              child: Image.asset('logo.png', width: 180, height: 180),
             ),
             const SizedBox(height: 30),
-            const Text(
-              'مرحباً بك في سيتي مول',
-              style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
-              textDirection: ui.TextDirection.rtl,
+            FadeTransition(
+              opacity: _fade,
+              child: const Text(
+                'مرحباً بك في سيتي مول',
+                style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
+                textDirection: ui.TextDirection.rtl,
+              ),
             ),
             const SizedBox(height: 10),
-            const Text(
-              'برنامج محاسبة الشام كاش',
-              style: TextStyle(color: Colors.white70, fontSize: 18),
-              textDirection: ui.TextDirection.rtl,
+            FadeTransition(
+              opacity: _fade,
+              child: const Text(
+                'برنامج محاسبة الشام كاش',
+                style: TextStyle(color: Colors.white70, fontSize: 18),
+                textDirection: ui.TextDirection.rtl,
+              ),
             ),
             const SizedBox(height: 40),
             const CircularProgressIndicator(color: Colors.white),
@@ -265,6 +502,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<String> processedIds = {};
   final List<ReceiptItem> currentReceipts = [];
   bool _restored = false;
+  String _sessionLabel = '';
+  bool _pulse = false;
 
   @override
   void initState() {
@@ -272,9 +511,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _restoreState();
   }
 
-  Future<void> _playSound() async {
+  Future<void> _playSound(bool isSyp) async {
     try {
-      SystemSound.play(SystemSoundType.click);
+      SystemSound.play(isSyp ? SystemSoundType.click : SystemSoundType.alert);
     } catch (_) {}
   }
 
@@ -290,6 +529,7 @@ class _HomeScreenState extends State<HomeScreen> {
         countUsd = prefs.getInt('countUsd') ?? 0;
         totalImages = prefs.getInt('totalImages') ?? 0;
         currentSessionFolder = prefs.getString('currentSessionFolder');
+        _sessionLabel = prefs.getString('sessionLabel') ?? '';
         final startStr = prefs.getString('sessionStartTime');
         if (startStr != null && startStr.isNotEmpty) {
           sessionStartTime = DateTime.tryParse(startStr);
@@ -306,7 +546,7 @@ class _HomeScreenState extends State<HomeScreen> {
         await FlutterForegroundTask.startService(
           serviceId: 100,
           notificationTitle: 'سيتي مول - الجلسة شغالة',
-          notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
+          notificationText: 'سوري: $totalSyp | دولار: ${totalUsd.toStringAsFixed(2)}',
         );
       }
     }
@@ -323,7 +563,14 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.setInt('totalImages', totalImages);
     await prefs.setString('currentSessionFolder', currentSessionFolder ?? '');
     await prefs.setString('sessionStartTime', sessionStartTime?.toIso8601String() ?? '');
+    await prefs.setString('sessionLabel', _sessionLabel);
     await prefs.setString('currentReceipts', jsonEncode(currentReceipts.map((e) => e.toJson()).toList()));
+    if (isWorking) {
+      await FlutterForegroundTask.updateService(
+        notificationTitle: 'سيتي مول - الجلسة شغالة',
+        notificationText: 'سوري: ${totalSyp.toStringAsFixed(0)} | دولار: ${totalUsd.toStringAsFixed(2)} | إشعارات: ${countSyp + countUsd}',
+      );
+    }
   }
 
   Future<void> _clearState() async {
@@ -336,6 +583,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.remove('totalImages');
     await prefs.remove('currentSessionFolder');
     await prefs.remove('sessionStartTime');
+    await prefs.remove('sessionLabel');
     await prefs.remove('currentReceipts');
   }
 
@@ -378,7 +626,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await FlutterForegroundTask.startService(
       serviceId: 100,
       notificationTitle: 'سيتي مول - الجلسة شغالة',
-      notificationText: 'المحاسبة تعمل في الخلفية... اضغط لإيقاف الجلسة',
+      notificationText: 'سوري: 0 | دولار: 0.00 | إشعارات: 0',
     );
   }
 
@@ -418,6 +666,7 @@ class _HomeScreenState extends State<HomeScreen> {
 ========================================
 التاريخ: $dateStr
 وقت البدء: ${sessionStartTime != null ? DateFormat('yyyy-MM-dd HH:mm:ss').format(sessionStartTime!) : '-'}
+اسم الجلسة: ${_sessionLabel.isEmpty ? '-' : _sessionLabel}
 
 --- الليرة السورية ---
 عدد الإشعارات: $countSyp
@@ -444,6 +693,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'countUsd': countUsd,
       'totalImages': totalImages,
       'folder': currentSessionFolder,
+      'label': _sessionLabel,
       'receipts': currentReceipts.map((e) => e.toJson()).toList(),
     };
     final prefs = await SharedPreferences.getInstance();
@@ -463,45 +713,96 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    final amountCtrl = TextEditingController(text: receipt.amount.toStringAsFixed(2));
+    final txCtrl = TextEditingController(text: receipt.transactionId);
+    final noteCtrl = TextEditingController();
+    String selectedCurrency = receipt.currency;
+
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.receipt_long, color: Color(0xFF1565C0)),
-            SizedBox(width: 8),
-            Text('تأكيد الإشعار'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.receipt_long, color: Color(0xFF1565C0)),
+              SizedBox(width: 8),
+              Text('تأكيد الإشعار'),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('العملة:'),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('ليرة سورية'),
+                      selected: selectedCurrency == 'SYP',
+                      onSelected: (_) => setLocal(() => selectedCurrency = 'SYP'),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('دولار'),
+                      selected: selectedCurrency == 'USD',
+                      onSelected: (_) => setLocal(() => selectedCurrency = 'USD'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'المبلغ (يمكن التعديل)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: txCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم العملية',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظة (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إعادة المحاولة', style: TextStyle(color: Colors.red, fontSize: 16)),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1565C0)),
+              child: const Text('تم', style: TextStyle(color: Colors.white, fontSize: 16)),
+            ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _confirmRow('العملة', receipt.currency == 'SYP' ? 'ليرة سورية (SYP)' : 'دولار (USD)'),
-            _confirmRow('المبلغ', receipt.amount.toStringAsFixed(2)),
-            _confirmRow('رقم العملية', receipt.transactionId.isEmpty ? 'غير مقروء' : receipt.transactionId),
-            const SizedBox(height: 8),
-            const Text('هل البيانات صحيحة؟', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إعادة المحاولة', style: TextStyle(color: Colors.red, fontSize: 16)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1565C0)),
-            child: const Text('تم', style: TextStyle(color: Colors.white, fontSize: 16)),
-          ),
-        ],
       ),
     );
 
     if (confirmed == true) {
-      if (receipt.transactionId.isNotEmpty) processedIds.add(receipt.transactionId);
+      final finalAmount = double.tryParse(amountCtrl.text.replaceAll(',', '.')) ?? receipt.amount;
+      final finalTx = txCtrl.text.trim();
+      final finalNote = noteCtrl.text.trim();
+
+      if (finalTx.isNotEmpty) processedIds.add(finalTx);
+
       String savedPath = '';
       if (currentSessionFolder != null) {
         final ts = DateFormat('HH-mm-ss-SSS').format(DateTime.now());
@@ -512,31 +813,38 @@ class _HomeScreenState extends State<HomeScreen> {
           savedPath = imagePath;
         }
       }
-      await _playSound();
+
+      await _playSound(selectedCurrency == 'SYP');
 
       setState(() {
         totalImages++;
-        if (receipt.currency == 'SYP') {
-          totalSyp += receipt.amount;
+        if (selectedCurrency == 'SYP') {
+          totalSyp += finalAmount;
           countSyp++;
         } else {
-          totalUsd += receipt.amount;
+          totalUsd += finalAmount;
           countUsd++;
         }
+        _pulse = true;
         currentReceipts.add(ReceiptItem(
-          currency: receipt.currency,
-          amount: receipt.amount,
-          transactionId: receipt.transactionId,
+          currency: selectedCurrency,
+          amount: finalAmount,
+          transactionId: finalTx,
           dateTime: DateTime.now(),
           imagePath: savedPath,
+          note: finalNote,
         ));
       });
+      Future.delayed(const Duration(milliseconds: 400), () {
+        if (mounted) setState(() => _pulse = false);
+      });
+
       await _saveState();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تمت إضافة ${receipt.currency} ${receipt.amount.toStringAsFixed(2)}'),
-            backgroundColor: const Color(0xFF1565C0),
+            content: Text('تمت إضافة $selectedCurrency ${finalAmount.toStringAsFixed(2)} ✅'),
+            backgroundColor: const Color(0xFF2E7D32),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -544,19 +852,6 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       try { await File(imagePath).delete(); } catch (_) {}
     }
-  }
-
-  Widget _confirmRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text('$label: ', style: const TextStyle(color: Colors.black54)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
   }
 
   @override
@@ -567,6 +862,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final dateStr = DateFormat('yyyy/MM/dd').format(DateTime.now());
     final dayName = _arabicDayName(DateTime.now().weekday);
+    final hijri = HijriCalendar.now();
+    final hijriStr = '${hijri.hYear}/${hijri.hMonth.toString().padLeft(2, '0')}/${hijri.hDay.toString().padLeft(2, '0')}';
 
     return Scaffold(
       appBar: AppBar(
@@ -641,6 +938,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                           ),
                         ),
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'هـ: $hijriStr',
+                            style: const TextStyle(color: Colors.white70, fontSize: 11),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -655,9 +960,21 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _currencyCard('الليرة السورية', 'SYP', totalSyp.toStringAsFixed(0), countSyp, const Color(0xFF1565C0), const Color(0xFF42A5F5))),
+                Expanded(
+                  child: AnimatedScale(
+                    scale: _pulse ? 1.05 : 1.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: _currencyCard('الليرة السورية', 'SYP', totalSyp.toStringAsFixed(0), countSyp, const Color(0xFF1565C0), const Color(0xFF42A5F5)),
+                  ),
+                ),
                 const SizedBox(width: 12),
-                Expanded(child: _currencyCard('الدولار', 'USD', totalUsd.toStringAsFixed(2), countUsd, const Color(0xFFB71C1C), const Color(0xFFEF5350))),
+                Expanded(
+                  child: AnimatedScale(
+                    scale: _pulse ? 1.05 : 1.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: _currencyCard('الدولار', 'USD', totalUsd.toStringAsFixed(2), countUsd, const Color(0xFFB71C1C), const Color(0xFFEF5350)),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -809,7 +1126,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== الكاميرا ====================
+// ==================== الكاميرا مع الفلاش ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -821,6 +1138,7 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver {
   CameraController? _controller;
   bool _isCapturing = false;
+  bool _flashOn = false;
 
   @override
   void initState() {
@@ -841,10 +1159,27 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   Future<void> _initCamera() async {
     if (cameras.isEmpty) return;
     final camera = cameras.first;
-    _controller = CameraController(camera, ResolutionPreset.high, enableAudio: false);
+    _controller = CameraController(
+      camera,
+      ResolutionPreset.veryHigh,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
     try {
       await _controller!.initialize();
+      await _controller!.setFocusMode(FocusMode.auto);
+      if (_flashOn) {
+        await _controller!.setFlashMode(FlashMode.torch);
+      }
       if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _toggleFlash() async {
+    if (_controller == null || !_controller!.value.isInitialized) return;
+    setState(() => _flashOn = !_flashOn);
+    try {
+      await _controller!.setFlashMode(_flashOn ? FlashMode.torch : FlashMode.off);
     } catch (_) {}
   }
 
@@ -859,6 +1194,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (_controller == null || !_controller!.value.isInitialized || _isCapturing) return;
     setState(() => _isCapturing = true);
     try {
+      try {
+        await _controller!.setFocusMode(FocusMode.auto);
+      } catch (_) {}
       final XFile file = await _controller!.takePicture();
       await _processImage(file.path);
     } catch (_) {}
@@ -909,15 +1247,39 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
-              child: SizedBox.expand(
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: previewSize != null ? previewSize.height : 1080,
-                    height: previewSize != null ? previewSize.width : 1920,
-                    child: CameraPreview(_controller!),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  SizedBox.expand(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: previewSize != null ? previewSize.height : 1080,
+                        height: previewSize != null ? previewSize.width : 1920,
+                        child: CameraPreview(_controller!),
+                      ),
+                    ),
                   ),
-                ),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: GestureDetector(
+                      onTap: _toggleFlash,
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: _flashOn ? Colors.amber : Colors.black54,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          _flashOn ? Icons.flash_on : Icons.flash_off,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1074,6 +1436,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
   String _searchQuery = '';
   String _filterCurrency = 'all';
   DateTime? _filterDate;
+  double? _minAmount;
+  double? _maxAmount;
 
   @override
   void initState() {
@@ -1102,10 +1466,25 @@ class _SessionsScreenState extends State<SessionsScreen> {
       }
       if (_filterCurrency == 'SYP' && ((s['countSyp'] ?? 0) as int) == 0) return false;
       if (_filterCurrency == 'USD' && ((s['countUsd'] ?? 0) as int) == 0) return false;
+
+      final receipts = (s['receipts'] ?? []) as List;
+      if (_minAmount != null || _maxAmount != null) {
+        final matchAmount = receipts.any((r) {
+          final amt = (r['amount'] as num).toDouble();
+          if (_minAmount != null && amt < _minAmount!) return false;
+          if (_maxAmount != null && amt > _maxAmount!) return false;
+          return true;
+        });
+        if (!matchAmount) return false;
+      }
+
       if (_searchQuery.isNotEmpty) {
-        final receipts = (s['receipts'] ?? []) as List;
-        final match = receipts.any((r) => (r['transactionId'] ?? '').toString().contains(_searchQuery));
-        if (!match && !s['date'].toString().contains(_searchQuery)) return false;
+        final match = receipts.any((r) =>
+            (r['transactionId'] ?? '').toString().contains(_searchQuery) ||
+            (r['note'] ?? '').toString().contains(_searchQuery));
+        if (!match && !s['date'].toString().contains(_searchQuery) && !(s['label'] ?? '').toString().contains(_searchQuery)) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -1136,6 +1515,34 @@ class _SessionsScreenState extends State<SessionsScreen> {
     if (picked != null) setState(() => _filterDate = picked);
   }
 
+  Future<void> _pickAmountRange() async {
+    final minCtrl = TextEditingController(text: _minAmount?.toString() ?? '');
+    final maxCtrl = TextEditingController(text: _maxAmount?.toString() ?? '');
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('فلترة بالمبلغ'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: minCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'من')),
+            TextField(controller: maxCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'إلى')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تطبيق')),
+        ],
+      ),
+    );
+    if (res == true) {
+      setState(() {
+        _minAmount = double.tryParse(minCtrl.text);
+        _maxAmount = double.tryParse(maxCtrl.text);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredSessions;
@@ -1153,7 +1560,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
               children: [
                 TextField(
                   decoration: InputDecoration(
-                    hintText: 'بحث برقم العملية أو التاريخ...',
+                    hintText: 'بحث برقم العملية / ملاحظة / اسم الجلسة...',
                     prefixIcon: const Icon(Icons.search),
                     filled: true,
                     fillColor: Theme.of(context).cardColor,
@@ -1162,25 +1569,38 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    _filterChip('الكل', 'all'),
-                    const SizedBox(width: 6),
-                    _filterChip('سوري', 'SYP'),
-                    const SizedBox(width: 6),
-                    _filterChip('دولار', 'USD'),
-                    const Spacer(),
-                    ActionChip(
-                      avatar: const Icon(Icons.calendar_today, size: 16),
-                      label: Text(_filterDate == null ? 'التاريخ' : DateFormat('yyyy/MM/dd').format(_filterDate!)),
-                      onPressed: _pickDate,
-                    ),
-                    if (_filterDate != null)
-                      IconButton(
-                        icon: const Icon(Icons.close, color: Colors.red),
-                        onPressed: () => setState(() => _filterDate = null),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _filterChip('الكل', 'all'),
+                      const SizedBox(width: 6),
+                      _filterChip('سوري', 'SYP'),
+                      const SizedBox(width: 6),
+                      _filterChip('دولار', 'USD'),
+                      const SizedBox(width: 10),
+                      ActionChip(
+                        avatar: const Icon(Icons.calendar_today, size: 16),
+                        label: Text(_filterDate == null ? 'التاريخ' : DateFormat('yyyy/MM/dd').format(_filterDate!)),
+                        onPressed: _pickDate,
                       ),
-                  ],
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        avatar: const Icon(Icons.attach_money, size: 16),
+                        label: const Text('المبلغ'),
+                        onPressed: _pickAmountRange,
+                      ),
+                      if (_filterDate != null || _minAmount != null || _maxAmount != null)
+                        IconButton(
+                          icon: const Icon(Icons.clear_all, color: Colors.red),
+                          onPressed: () => setState(() {
+                            _filterDate = null;
+                            _minAmount = null;
+                            _maxAmount = null;
+                          }),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -1236,6 +1656,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Widget _folderCard(Map<String, dynamic> s, DateTime date) {
     final dateStr = DateFormat('yyyy-MM-dd').format(date);
     final timeStr = DateFormat('HH:mm').format(date);
+    final label = (s['label'] ?? '') as String;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Material(
@@ -1267,7 +1688,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('جلسة $dateStr', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text(
+                        label.isEmpty ? 'جلسة $dateStr' : '$label - $dateStr',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
                       const SizedBox(height: 3),
                       Text('الوقت: $timeStr', style: const TextStyle(fontSize: 13, color: Colors.black54)),
                       const SizedBox(height: 6),
@@ -1444,6 +1868,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           _cell('التاريخ والوقت', header: true),
           _cell('المبلغ', header: true),
           _cell('العملة', header: true),
+          _cell('ملاحظة', header: true),
           _cell('الصورة', header: true),
         ],
       ));
@@ -1460,6 +1885,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 ? '\$${r.amount.toStringAsFixed(2)}'
                 : '${r.amount.toStringAsFixed(0)} ل.س'),
             _cell(currencyLabel),
+            _cell(r.note.isEmpty ? '-' : r.note),
             pw.Padding(
               padding: const pw.EdgeInsets.all(2),
               child: img != null
@@ -1472,15 +1898,18 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       return pw.Table(
         border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
         columnWidths: const {
-          0: pw.FlexColumnWidth(0.6),
-          1: pw.FlexColumnWidth(1.6),
-          2: pw.FlexColumnWidth(1.2),
-          3: pw.FlexColumnWidth(1.0),
-          4: pw.FlexColumnWidth(0.8),
+          0: pw.FlexColumnWidth(0.5),
+          1: pw.FlexColumnWidth(1.5),
+          2: pw.FlexColumnWidth(1.1),
+          3: pw.FlexColumnWidth(0.8),
+          4: pw.FlexColumnWidth(1.2),
+          5: pw.FlexColumnWidth(0.7),
         },
         children: rows,
       );
     }
+
+    final label = (widget.session['label'] ?? '') as String;
 
     doc.addPage(
       pw.MultiPage(
@@ -1506,7 +1935,8 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                               fontWeight: pw.FontWeight.bold,
                               color: PdfColors.white)),
                       pw.SizedBox(height: 4),
-                      pw.Text('وقت البدء: $startDate  |  وقت التقرير: $dateStr',
+                      pw.Text(
+                          'وقت البدء: $startDate  |  وقت التقرير: $dateStr${label.isNotEmpty ? '  |  $label' : ''}',
                           style: const pw.TextStyle(
                               fontSize: 10, color: PdfColors.white)),
                     ],
@@ -1599,8 +2029,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           if (images.isNotEmpty) ...[
             pw.NewPage(),
             pw.Text('صور الإشعارات المرفقة',
-                style:
-                    pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+                style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 10),
             pw.GridView(
               crossAxisCount: 3,
@@ -1635,7 +2064,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       child: pw.Text(
         text,
         style: pw.TextStyle(
-          fontSize: header ? 10 : 9,
+          fontSize: header ? 9 : 8,
           fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
           color: header ? PdfColors.white : PdfColors.black,
         ),
@@ -1734,6 +2163,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   }
 
   Widget _buildReportCard(String dateStr) {
+    final label = (widget.session['label'] ?? '') as String;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1757,7 +2187,8 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 const SizedBox(height: 6),
                 const Text('تقرير الجلسة', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),
-                Text(dateStr, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                Text(label.isEmpty ? dateStr : '$label - $dateStr',
+                    style: const TextStyle(color: Colors.white70, fontSize: 14)),
               ],
             ),
           ),
