@@ -176,7 +176,6 @@ class _PinLockScreenState extends State<PinLockScreen> {
     });
     if (pin.isNotEmpty && !_biometricAttempted) {
       _biometricAttempted = true;
-      // إعطاء وقت بسيط للشاشة تظهر ثم طلب البصمة
       Future.delayed(const Duration(milliseconds: 300), _tryBiometric);
     }
   }
@@ -1792,7 +1791,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة + PDF (جدولين + صور منفصلة) ====================
+// ==================== تفاصيل الجلسة + PDF (بدون صور بالجدول + صور تحت الجدولين) ====================
 class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -1896,14 +1895,12 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           _cell('التاريخ والوقت', header: true),
           _cell('المبلغ', header: true),
           _cell('ملاحظة', header: true),
-          _cell('الصورة', header: true),
         ],
       ));
       for (int i = 0; i < list.length; i++) {
         final r = list[i];
         final timeStr = DateFormat('HH:mm').format(r.dateTime);
         final dateOnly = DateFormat('yyyy-MM-dd').format(r.dateTime);
-        final img = imagesCache[r.imagePath];
         rows.add(pw.TableRow(
           children: [
             _cell('${i + 1}'),
@@ -1912,12 +1909,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 ? '\$${r.amount.toStringAsFixed(2)}'
                 : '${r.amount.toStringAsFixed(0)} ل.س'),
             _cell(r.note.isEmpty ? '-' : r.note),
-            pw.Padding(
-              padding: const pw.EdgeInsets.all(2),
-              child: img != null
-                  ? pw.Image(img, width: 40, height: 40, fit: pw.BoxFit.cover)
-                  : pw.Text('مرفقة', style: const pw.TextStyle(fontSize: 8)),
-            ),
           ],
         ));
       }
@@ -1925,10 +1916,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
         columnWidths: const {
           0: pw.FlexColumnWidth(0.5),
-          1: pw.FlexColumnWidth(1.5),
-          2: pw.FlexColumnWidth(1.1),
-          3: pw.FlexColumnWidth(1.2),
-          4: pw.FlexColumnWidth(0.7),
+          1: pw.FlexColumnWidth(1.6),
+          2: pw.FlexColumnWidth(1.2),
+          3: pw.FlexColumnWidth(1.5),
         },
         children: rows,
       );
@@ -2055,7 +2045,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             pw.NewPage(),
             pw.Text('صور الإشعارات المرفقة',
                 style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 10),
+            pw.SizedBox(height: 14),
             pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
@@ -2065,18 +2055,22 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     children: [
                       pw.Text('صور السوري (${sypReceipts.length})',
                           style: pw.TextStyle(
-                              fontSize: 13,
+                              fontSize: 14,
                               fontWeight: pw.FontWeight.bold,
                               color: PdfColors.green900)),
-                      pw.SizedBox(height: 6),
-                      pw.GridView(
-                        crossAxisCount: 2,
-                        childAspectRatio: 1,
+                      pw.SizedBox(height: 8),
+                      pw.Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
                         children: sypReceipts.map((r) {
                           final img = imagesCache[r.imagePath];
                           if (img == null) return pw.SizedBox();
-                          return pw.Padding(
-                            padding: const pw.EdgeInsets.all(3),
+                          return pw.Container(
+                            width: 120,
+                            height: 120,
+                            decoration: pw.BoxDecoration(
+                              border: pw.Border.all(color: PdfColors.grey400),
+                            ),
                             child: pw.Image(img, fit: pw.BoxFit.cover),
                           );
                         }).toList(),
@@ -2084,25 +2078,29 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     ],
                   ),
                 ),
-                pw.SizedBox(width: 10),
+                pw.SizedBox(width: 12),
                 pw.Expanded(
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text('صور الدولار (${usdReceipts.length})',
                           style: pw.TextStyle(
-                              fontSize: 13,
+                              fontSize: 14,
                               fontWeight: pw.FontWeight.bold,
                               color: PdfColors.blue900)),
-                      pw.SizedBox(height: 6),
-                      pw.GridView(
-                        crossAxisCount: 2,
-                        childAspectRatio: 1,
+                      pw.SizedBox(height: 8),
+                      pw.Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
                         children: usdReceipts.map((r) {
                           final img = imagesCache[r.imagePath];
                           if (img == null) return pw.SizedBox();
-                          return pw.Padding(
-                            padding: const pw.EdgeInsets.all(3),
+                          return pw.Container(
+                            width: 120,
+                            height: 120,
+                            decoration: pw.BoxDecoration(
+                              border: pw.Border.all(color: PdfColors.grey400),
+                            ),
                             child: pw.Image(img, fit: pw.BoxFit.cover),
                           );
                         }).toList(),
