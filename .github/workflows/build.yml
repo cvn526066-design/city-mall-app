@@ -49,13 +49,41 @@ jobs:
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n\
               <uses-permission android:name="android.permission.WAKE_LOCK" />\n\
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n\
+              <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n\
               <uses-feature android:name="android.hardware.camera" android:required="false" />' "$MANIFEST"
           sed -i '/<\/application>/i \
               <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService"\n\
                   android:foregroundServiceType="dataSync"\n\
                   android:exported="false" />' "$MANIFEST"
+          sed -i 's/android:label="city_mall_app"/android:label="سيتي مول"/' "$MANIFEST"
           echo "--- AndroidManifest after edit ---"
           cat "$MANIFEST"
+
+      - name: Sign APK with debug key
+        run: |
+          cd android
+          if [ ! -f app/debug.keystore ]; then
+            keytool -genkey -v -keystore app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          cd ..
+          cat >> android/app/build.gradle << 'EOF'
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file('debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.debug
+                  }
+              }
+          }
+          EOF
 
       - name: Get dependencies
         run: flutter pub get
