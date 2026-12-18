@@ -114,7 +114,7 @@ class CityMallApp extends StatelessWidget {
       builder: (context, dark, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: 'سيتي مول - محاسبة',
+          title: 'ShamCash CityMall',
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,
           theme: ThemeData(
             useMaterial3: true,
@@ -146,7 +146,7 @@ class CityMallApp extends StatelessWidget {
   }
 }
 
-// ==================== شاشة القفل (PIN + بصمة تلقائية) ====================
+// ==================== شاشة القفل ====================
 class PinLockScreen extends StatefulWidget {
   const PinLockScreen({super.key});
   @override
@@ -1123,7 +1123,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== الكاميرا مع الفلاش (سريعة ودقيقة) ====================
+// ==================== الكاميرا (مع الفلاش + جودة عالية) ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -1165,10 +1165,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     try {
       await _controller!.initialize();
       try {
-        await _controller!.setFocusMode(FocusMode.continuousPicture);
-      } catch (_) {
         await _controller!.setFocusMode(FocusMode.auto);
-      }
+      } catch (_) {}
       try {
         await _controller!.setExposureMode(ExposureMode.auto);
       } catch (_) {}
@@ -1809,7 +1807,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       final file = File('${dir.path}/تقرير_سيتي_مول_$ts.pdf');
       await file.writeAsBytes(await pdf.save());
 
-      // نرسل ملف PDF واحد فقط (يشمل التقرير + الصور)
       await Share.shareXFiles(
         [XFile(file.path)],
         text: 'تقرير جلسة سيتي مول - ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(widget.session['date']))}',
