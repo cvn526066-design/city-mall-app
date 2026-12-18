@@ -146,7 +146,7 @@ class CityMallApp extends StatelessWidget {
   }
 }
 
-// ==================== شاشة القفل ====================
+// ==================== شاشة القفل (بصمة تلقائية + PIN) ====================
 class PinLockScreen extends StatefulWidget {
   const PinLockScreen({super.key});
   @override
@@ -159,7 +159,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   bool _showSetup = false;
   String _setupPin = '';
   String _setupConfirm = '';
-  bool _biometricTried = false;
+  bool _biometricAttempted = false;
 
   @override
   void initState() {
@@ -174,9 +174,10 @@ class _PinLockScreenState extends State<PinLockScreen> {
       _savedPin = pin;
       _showSetup = pin.isEmpty;
     });
-    if (pin.isNotEmpty && !_biometricTried) {
-      _biometricTried = true;
-      Future.delayed(const Duration(milliseconds: 400), _tryBiometric);
+    if (pin.isNotEmpty && !_biometricAttempted) {
+      _biometricAttempted = true;
+      // إعطاء وقت بسيط للشاشة تظهر ثم طلب البصمة
+      Future.delayed(const Duration(milliseconds: 300), _tryBiometric);
     }
   }
 
@@ -203,10 +204,15 @@ class _PinLockScreenState extends State<PinLockScreen> {
       final isSupported = await localAuth.isDeviceSupported();
       if (canAuth && isSupported) {
         final authenticated = await localAuth.authenticate(
-          localizedReason: 'افتح التطبيق بالبصمة',
-          options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+          localizedReason: 'ضع إصبعك لفتح التطبيق',
+          options: const AuthenticationOptions(
+            biometricOnly: true,
+            stickyAuth: true,
+            useErrorDialogs: false,
+            sensitiveTransaction: false,
+          ),
         );
-        if (authenticated) _openApp();
+        if (authenticated && mounted) _openApp();
       }
     } catch (_) {}
   }
@@ -267,7 +273,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _showSetup ? 'أدخل رمز PIN جديد (4 أرقام)' : 'أدخل رمز PIN أو استخدم البصمة';
+    final title = _showSetup ? 'أدخل رمز PIN جديد (4 أرقام)' : 'ضع إصبعك أو أدخل الرمز';
     final filled = _showSetup ? (_setupPin.length + _setupConfirm.length) : _pin.length;
     return Scaffold(
       body: Container(
@@ -306,10 +312,9 @@ class _PinLockScreenState extends State<PinLockScreen> {
               ),
               const SizedBox(height: 32),
               if (!_showSetup)
-                TextButton.icon(
-                  onPressed: _tryBiometric,
-                  icon: const Icon(Icons.fingerprint, color: Colors.white, size: 32),
-                  label: const Text('استخدم البصمة', style: TextStyle(color: Colors.white)),
+                GestureDetector(
+                  onTap: _tryBiometric,
+                  child: const Icon(Icons.fingerprint, color: Colors.white, size: 56),
                 ),
               const SizedBox(height: 16),
               for (var row in [
@@ -1123,7 +1128,7 @@ class _AdhkarBannerState extends State<AdhkarBanner> {
   }
 }
 
-// ==================== الكاميرا (مع الفلاش + جودة عالية) ====================
+// ==================== الكاميرا (مع الفلاش + جودة عالية + مؤشر تحميل) ====================
 class CameraScreen extends StatefulWidget {
   final Future<void> Function(ParsedReceipt, String) onReceiptReady;
   const CameraScreen({super.key, required this.onReceiptReady});
@@ -1281,6 +1286,23 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                       ),
                     ),
                   ),
+                  if (_isCapturing)
+                    Container(
+                      color: Colors.black54,
+                      child: const Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            CircularProgressIndicator(color: Colors.white),
+                            SizedBox(height: 12),
+                            Text(
+                              'جاري قراءة الإشعار...',
+                              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1288,7 +1310,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         ),
         const SizedBox(height: 12),
         GestureDetector(
-          onTap: _capture,
+          onTap: _isCapturing ? null : _capture,
           child: Container(
             height: 74,
             width: 74,
@@ -1298,11 +1320,19 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               border: Border.all(color: Colors.white, width: 4),
               boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 6))],
             ),
-            child: const Icon(Icons.camera_alt, color: Colors.white, size: 34),
+            child: _isCapturing
+                ? const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
+                  )
+                : const Icon(Icons.camera_alt, color: Colors.white, size: 34),
           ),
         ),
         const SizedBox(height: 6),
-        const Text('صوّر الإشعار', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
+        Text(
+          _isCapturing ? 'جاري المعالجة...' : 'صوّر الإشعار',
+          style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600),
+        ),
       ],
     );
   }
@@ -1762,7 +1792,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة + PDF (ملف واحد يشمل الصور) ====================
+// ==================== تفاصيل الجلسة + PDF (جدولين + صور منفصلة) ====================
 class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -1865,7 +1895,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           _cell('#', header: true),
           _cell('التاريخ والوقت', header: true),
           _cell('المبلغ', header: true),
-          _cell('العملة', header: true),
           _cell('ملاحظة', header: true),
           _cell('الصورة', header: true),
         ],
@@ -1882,7 +1911,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             _cell(currencyLabel == 'USD'
                 ? '\$${r.amount.toStringAsFixed(2)}'
                 : '${r.amount.toStringAsFixed(0)} ل.س'),
-            _cell(currencyLabel),
             _cell(r.note.isEmpty ? '-' : r.note),
             pw.Padding(
               padding: const pw.EdgeInsets.all(2),
@@ -1899,9 +1927,8 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           0: pw.FlexColumnWidth(0.5),
           1: pw.FlexColumnWidth(1.5),
           2: pw.FlexColumnWidth(1.1),
-          3: pw.FlexColumnWidth(0.8),
-          4: pw.FlexColumnWidth(1.2),
-          5: pw.FlexColumnWidth(0.7),
+          3: pw.FlexColumnWidth(1.2),
+          4: pw.FlexColumnWidth(0.7),
         },
         children: rows,
       );
@@ -2004,16 +2031,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
               'إجمالي العمليات خلال الجلسة: ${receipts.length} عملية | عدد الصور المرفقة: ${images.length}',
               style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 14),
-          if (usdReceipts.isNotEmpty) ...[
-            pw.Text('جدول عمليات الدولار (\$)',
-                style: pw.TextStyle(
-                    fontSize: 14,
-                    fontWeight: pw.FontWeight.bold,
-                    color: PdfColors.blue900)),
-            pw.SizedBox(height: 6),
-            buildTable(usdReceipts, 'USD'),
-            pw.SizedBox(height: 16),
-          ],
           if (sypReceipts.isNotEmpty) ...[
             pw.Text('جدول عمليات الليرة السورية (ل.س)',
                 style: pw.TextStyle(
@@ -2024,25 +2041,76 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             buildTable(sypReceipts, 'SYP'),
             pw.SizedBox(height: 16),
           ],
+          if (usdReceipts.isNotEmpty) ...[
+            pw.Text('جدول عمليات الدولار (\$)',
+                style: pw.TextStyle(
+                    fontSize: 14,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.blue900)),
+            pw.SizedBox(height: 6),
+            buildTable(usdReceipts, 'USD'),
+            pw.SizedBox(height: 16),
+          ],
           if (images.isNotEmpty) ...[
             pw.NewPage(),
             pw.Text('صور الإشعارات المرفقة',
                 style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 10),
-            pw.GridView(
-              crossAxisCount: 3,
-              childAspectRatio: 1,
-              children: images.map((img) {
-                try {
-                  final bytes = img.readAsBytesSync();
-                  return pw.Padding(
-                    padding: const pw.EdgeInsets.all(4),
-                    child: pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.cover),
-                  );
-                } catch (_) {
-                  return pw.SizedBox();
-                }
-              }).toList(),
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('صور السوري (${sypReceipts.length})',
+                          style: pw.TextStyle(
+                              fontSize: 13,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.green900)),
+                      pw.SizedBox(height: 6),
+                      pw.GridView(
+                        crossAxisCount: 2,
+                        childAspectRatio: 1,
+                        children: sypReceipts.map((r) {
+                          final img = imagesCache[r.imagePath];
+                          if (img == null) return pw.SizedBox();
+                          return pw.Padding(
+                            padding: const pw.EdgeInsets.all(3),
+                            child: pw.Image(img, fit: pw.BoxFit.cover),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+                pw.SizedBox(width: 10),
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('صور الدولار (${usdReceipts.length})',
+                          style: pw.TextStyle(
+                              fontSize: 13,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.blue900)),
+                      pw.SizedBox(height: 6),
+                      pw.GridView(
+                        crossAxisCount: 2,
+                        childAspectRatio: 1,
+                        children: usdReceipts.map((r) {
+                          final img = imagesCache[r.imagePath];
+                          if (img == null) return pw.SizedBox();
+                          return pw.Padding(
+                            padding: const pw.EdgeInsets.all(3),
+                            child: pw.Image(img, fit: pw.BoxFit.cover),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ],
           pw.SizedBox(height: 20),
