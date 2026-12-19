@@ -1557,7 +1557,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 }
 
-// ==================== تفاصيل الجلسة + PDF (صور قابلة للضغط + صفحات كاملة) ====================
+// ==================== تفاصيل الجلسة + PDF ====================
 class SessionDetailScreen extends StatefulWidget {
   final Map<String, dynamic> session;
   const SessionDetailScreen({super.key, required this.session});
@@ -1692,6 +1692,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
 
     final label = (widget.session['label'] ?? '') as String;
 
+    // الصفحة الرئيسية: الملخص + الجدولين
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -1816,7 +1817,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       ),
     );
 
-    // صفحة الصور: صور قابلة للضغط -> صفحات كاملة
+    // صفحة صور مصغرة: يمين سوري / يسار دولار
     if (images.isNotEmpty) {
       doc.addPage(
         pw.Page(
@@ -1846,25 +1847,16 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                         pw.Wrap(
                           spacing: 6,
                           runSpacing: 6,
-                          children: sypReceipts.asMap().entries.map((entry) {
-                            final idx = entry.key;
-                            final r = entry.value;
+                          children: sypReceipts.map<pw.Widget>((r) {
                             final img = imagesCache[r.imagePath];
                             if (img == null) return pw.SizedBox();
-                            final pageIndex = 1 + idx;
-                            return pw.Annotation(
-                              name: 'syp_$idx',
-                              child: pw.UrlLink(
-                                destination: '#page=$pageIndex',
-                                child: pw.Container(
-                                  width: 140,
-                                  height: 140,
-                                  decoration: pw.BoxDecoration(
-                                    border: pw.Border.all(color: PdfColors.grey400),
-                                  ),
-                                  child: pw.Image(img, fit: pw.BoxFit.cover),
-                                ),
+                            return pw.Container(
+                              width: 140,
+                              height: 140,
+                              decoration: pw.BoxDecoration(
+                                border: pw.Border.all(color: PdfColors.grey400),
                               ),
+                              child: pw.Image(img, fit: pw.BoxFit.cover),
                             );
                           }).toList(),
                         ),
@@ -1885,25 +1877,16 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                         pw.Wrap(
                           spacing: 6,
                           runSpacing: 6,
-                          children: usdReceipts.asMap().entries.map((entry) {
-                            final idx = entry.key;
-                            final r = entry.value;
+                          children: usdReceipts.map<pw.Widget>((r) {
                             final img = imagesCache[r.imagePath];
                             if (img == null) return pw.SizedBox();
-                            final pageIndex = 1 + sypReceipts.length + idx;
-                            return pw.Annotation(
-                              name: 'usd_$idx',
-                              child: pw.UrlLink(
-                                destination: '#page=$pageIndex',
-                                child: pw.Container(
-                                  width: 140,
-                                  height: 140,
-                                  decoration: pw.BoxDecoration(
-                                    border: pw.Border.all(color: PdfColors.grey400),
-                                  ),
-                                  child: pw.Image(img, fit: pw.BoxFit.cover),
-                                ),
+                            return pw.Container(
+                              width: 140,
+                              height: 140,
+                              decoration: pw.BoxDecoration(
+                                border: pw.Border.all(color: PdfColors.grey400),
                               ),
+                              child: pw.Image(img, fit: pw.BoxFit.cover),
                             );
                           }).toList(),
                         ),
@@ -1917,7 +1900,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         ),
       );
 
-      // صفحات كاملة لكل صورة
+      // صفحات كاملة لكل صورة (A4) لمراجعتها بوضوح
       for (final r in sypReceipts) {
         final img = imagesCache[r.imagePath];
         if (img == null) continue;
